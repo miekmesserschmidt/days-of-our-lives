@@ -1,7 +1,9 @@
 # days-of-our-lives
 
+
 A simple, plugin based desktop bar for [Hyprland](https://hypr.land), written in Rust
-with GTK4 and gtk4-layer-shell.
+with GTK4 and gtk4-layer-shell. 
+This is a vibe-coded hyperland bar with some plugin functionality that I want. It may not be of any use to you.
 
 - **Plugins are programs.** Anything named `dool-plugin-<name>` on your `$PATH` is a
   plugin. It draws an SVG picture and gets mouse events as JSON over stdin/stdout —
@@ -16,7 +18,7 @@ Included plugins:
 | Plugin | What it shows |
 |--------|---------------|
 | `clock` (Python) | an analogue clock, rendered by [py-analogue-clock](https://github.com/miekmesserschmidt/py-analogue-clock); your own SVG faces work |
-| `calendar` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; horizontal or vertical |
+| `calendar` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header with a calendar icon; horizontal or vertical |
 | `workspaces` | a grid of Hyprland workspaces with their windows as tiny rectangles; click to switch |
 | `windows` | an icon per window on the active workspace; click to focus |
 
@@ -58,7 +60,8 @@ systemd user service):
   first: `exec-once = dbus-update-activation-environment --systemd --all`.
 - or in your Hyprland config: `exec-once = days-of-our-lives`
 
-Only one bar process runs per Wayland display, so doing both is harmless.
+Only one bar process runs per Wayland display, so doing both is harmless
+(`--no-lock` lifts this, for development).
 
 ## Configure
 
@@ -77,6 +80,9 @@ replaced). A user `plugins.d/clock.toml` overrides the global `clock.toml`;
 - [examples/left-clock](examples/left-clock) — a 48 px wide bar on the left: clock
   (custom face `plugins.d/clock.svg`), vertical calendar, 4×4 workspace grid and window
   icons. Try it with `days-of-our-lives --config-dir examples/left-clock`.
+- [examples/multi-day](examples/multi-day) — the calendar showing yesterday, today
+  and tomorrow on a top bar (as rows) and a right bar (as columns); scroll through the
+  days, it returns to today after 5 s.
 
 ```toml
 # config.toml
@@ -98,6 +104,13 @@ margin = [8, 0, 8, 8]
 # plugins.d/calendar.toml — every plugin file has a [position] block
 plugin = "calendar"
 refresh_seconds = 120    # reload cadence of the feeds
+show_date = true         # calendar icon, short day name and date; highlighted on today
+return_to_current_day = true            # scroll to browse days; back to today after the
+return_to_current_day_timeout_s = 10    # pointer has left for this long (0 = at once)
+reverse_scroll = false      # true: scroll up = next day (touchpads with natural scrolling)
+display_days_backward = 0   # also show this many days before the current day
+display_days_forward = 0    # … and after it (0 and 0 = just one day): rows on a
+                            # horizontal bar, columns on a vertical one
 [[calendars]]
 name = "work"
 url_file = "~/.config/days-of-our-lives/secrets/work-ics-url"   # keeps the secret URL out of the config
@@ -165,6 +178,17 @@ cargo build --workspace && cargo test --workspace && cargo clippy --workspace --
 python3 -m pytest plugins/clock/tests
 # try it with a throw-away config dir:
 cargo run -p days-of-our-lives -- --config-dir /tmp/dool-test --log-level debug
+```
+
+`./run.sh [--release] [CONFIG_DIR] [BAR COMMAND / OPTIONS…]` does it all in one go: it
+builds everything (entering `nix develop` if there is no working `cargo`), puts the
+freshly built plugins first on `$PATH` and runs the bar with `--config-dir CONFIG_DIR`
+(default `examples/left-clock`), ignoring `/etc/days-of-our-lives`. It passes
+`--no-lock`, so it runs next to a bar that is already running:
+
+```bash
+./run.sh examples/multi-day --log-level debug
+./run.sh examples/multi-day check-config
 ```
 
 Targets Hyprland 0.55 (Lua dispatcher syntax), GTK ≥ 4.12, gtk4-layer-shell ≥ 1.0.

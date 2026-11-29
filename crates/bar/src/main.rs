@@ -29,6 +29,8 @@ USAGE:
 OPTIONS:
     --config-dir <dir>   user config dir (default: ~/.config/days-of-our-lives)
     --log-level <level>  error | warn | info | debug
+    --no-lock            run even if a bar is already running on this display
+                         (development: e.g. next to the installed bar)
     -h, --help           show this help
     -V, --version        show the version
 ";
@@ -37,10 +39,11 @@ struct Args {
     command: Vec<String>,
     config_dir: Option<PathBuf>,
     log_level: Option<String>,
+    no_lock: bool,
 }
 
 fn parse_args() -> Result<Args> {
-    let mut args = Args { command: vec![], config_dir: None, log_level: None };
+    let mut args = Args { command: vec![], config_dir: None, log_level: None, no_lock: false };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -54,6 +57,7 @@ fn parse_args() -> Result<Args> {
             }
             "--config-dir" => args.config_dir = Some(it.next().context("--config-dir needs a directory")?.into()),
             "--log-level" => args.log_level = Some(it.next().context("--log-level needs a level")?),
+            "--no-lock" => args.no_lock = true,
             s if s.starts_with('-') => bail!("unknown option {s}\n\n{USAGE}"),
             _ => args.command.push(a),
         }
@@ -110,7 +114,7 @@ fn real_main() -> Result<()> {
         [] | ["run"] => {
             let config = config::load(&global_dir, &user_dir)?;
             logging::init(args.log_level.as_deref().unwrap_or(&config.log_level));
-            run(config)
+            run(config, !args.no_lock)
         }
         ["check-config"] => check_config(&global_dir, &user_dir),
         ["plugins", "list"] => plugins_list(&global_dir, &user_dir),
@@ -157,8 +161,8 @@ fn usable_plugins(config: &config::Config) -> BTreeMap<String, PathBuf> {
     found
 }
 
-fn run(config: config::Config) -> Result<()> {
-    let _lock = take_lock()?;
+fn run(config: config::Config, lock: bool) -> Result<()> {
+    let _lock = if lock { Some(take_lock()?) } else { None };
     SIGNALS.get_or_init(block_signals);
     let plugins = usable_plugins(&config);
     log::info!("days-of-our-lives {} starting: {} bar(s), {} plugin instance(s)", env!("CARGO_PKG_VERSION"), config.bars.len(), config.instances.len());

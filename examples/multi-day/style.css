@@ -1,0 +1,10 @@
+.bar {
+  background-color: rgba(30, 30, 46, 0.80);
+  color: #cdd6f4;
+  font-family: sans-serif;
+  font-size: 10px;
+}
+
+/* Three days need room across the time axis: rows of ~18 px, columns of ~34 px. */
+.bar#top   { min-height: 58px; }
+.bar#right { min-width: 106px; padding: 4px 0; }

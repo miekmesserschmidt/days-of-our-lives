@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795761588,
+        "narHash": "sha256-lyvlcjA/bJySrgwKiEoIYFNkDJM6aOck6/9gGRm9He4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "py-analogue-clock-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1761845600,
+        "narHash": "sha256-8eAp0BiqmzfIMSbd1ATFW+bBUIPEp1KsmYReJMvkC20=",
+        "owner": "miekmesserschmidt",
+        "repo": "py-analogue-clock",
+        "rev": "192a2c70727efd8254343d6bcdae4f084c9a76ae",
+        "type": "github"
+      },
+      "original": {
+        "owner": "miekmesserschmidt",
+        "repo": "py-analogue-clock",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "py-analogue-clock-src": "py-analogue-clock-src"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

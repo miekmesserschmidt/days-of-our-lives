@@ -1,0 +1,26 @@
+plugin = "calendar"
+orientation = "auto"           # rows on the top bar, columns on the right bar
+
+display_days_backward = 1      # yesterday …
+display_days_forward = 1       # … and tomorrow, around the current day
+show_date = true               # calendar icon + "Sun 29" per day; today is highlighted
+return_to_current_day = true   # after scrolling to other days, come back to today …
+return_to_current_day_timeout_s = 5   # … 5 s after the pointer leaves
+reverse_scroll = true           # Scroll down/up to go forward a day
+
+# The mock feeds of the left-clock example (recurring events, so every day has some).
+[[calendars]]
+name = "work"
+path = "../../left-clock/plugins.d/mock-work.ics"
+color = "#89b4fa"
+
+[[calendars]]
+name = "personal"
+path = "../../left-clock/plugins.d/mock-personal.ics"
+color = "#a6e3a1"
+show_text = false
+
+[position]
+bar = ["top", "right"]
+section = "center"
+expand = true

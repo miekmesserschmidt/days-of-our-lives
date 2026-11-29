@@ -107,6 +107,6 @@ class Clock(dool_plugin.Plugin):
 if __name__ == "__main__":
     dool_plugin.run(
         Clock,
-        {"name": "clock", "description": "analogue clock (py-analogue-clock)", "version": "0.1.0"},
+        {"name": "clock", "description": "analogue clock (py-analogue-clock)", "version": "0.2.0"},
         DEFAULT_CONFIG,
     )

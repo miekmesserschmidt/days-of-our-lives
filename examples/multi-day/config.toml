@@ -1,0 +1,16 @@
+# Example: the calendar showing yesterday, today and tomorrow, on two bars at once:
+#   a top bar, where the days are stacked as rows (time runs left → right), and
+#   a right bar, where the days are columns side by side (time runs top → bottom).
+# Every day has its own date header (today's is highlighted) and the same hour lines
+# up across the days. Scroll over the calendar to move through the days; it returns
+# to today 5 seconds after the pointer leaves.
+# Try it with:
+#   days-of-our-lives --config-dir examples/multi-day
+
+[bars.top]
+output = "*"
+edge = "top"
+
+[bars.right]
+output = "*"
+edge = "right"

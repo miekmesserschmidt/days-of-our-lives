@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `run.sh`: build the bar and plugins from the checkout and run the bar against a
+  config dir (default `examples/left-clock`), next to any bar already running.
+- `--no-lock`: start the bar even if one is already running on the display.
+- **calendar**: `reverse_scroll` (default `false`) swaps the scroll directions
+  (up = next day), e.g. to match a touchpad with natural scrolling.
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **calendar**: scroll over the calendar to browse days — down for the next day, up
+  for the previous one.
+- **calendar**: `return_to_current_day` (default `true`) and
+  `return_to_current_day_timeout_s` (default `10`; `0` = at once): after browsing,
+  return to today once the pointer has left the slot for that long. Moving the
+  pointer back in cancels the return.
+- **calendar**: `show_date` (default `true`): a date header per day with a calendar
+  icon, the short day name and the day of the month (`Sun 29`). Today's header is
+  lightly highlighted (`today_highlight`, default `""` = the text colour at 15 %).
+  Hovering the header shows the full date.
+- **calendar**: `display_days_backward` and `display_days_forward` (both default `0`):
+  also show that many days before / after the current day, as rows on a horizontal
+  bar and columns on a vertical one. Their timelines line up, so an hour is at the
+  same place in every day. At most 31 days in all.
+- Example [examples/multi-day](examples/multi-day): yesterday, today and tomorrow on a
+  top bar (rows) and a right bar (columns).
+
+### Changed
+
+- **calendar**: past days are fully shaded, future days not at all; the now line is
+  only drawn on today.
+- **calendar**: at midnight the calendar moves on to the new day only if it was
+  showing today, so a day being browsed stays put.
+- **calendar**: event ids (`ev-<n>`) count through the events of all shown days.
+
+## [0.1.0] - 2026-11-22
+
+Initial version.
+
+### Added
+
+- The bar: GTK4 + gtk4-layer-shell, any number of bars on any display and screen edge
+  (left/right bars are vertical), margins and reserved space; one bar process per
+  Wayland display.
+- Plugins are programs (`dool-plugin-<name>` on `$PATH`) speaking newline-delimited
+  JSON over stdin/stdout: they draw SVG and receive mouse events. Rust SDK
+  (`dool-plugin-sdk`) and a Python helper (`plugin-sdk-python`).
+- Configuration: TOML in `/etc/days-of-our-lives/` deep-merged with
+  `~/.config/days-of-our-lives/`, one `plugins.d/*.toml` per plugin instance, GTK CSS
+  styling that reloads live. `check-config`, `plugins list` and `plugins init`
+  commands.
+- Plugins: `clock` (analogue clock, custom SVG faces), `calendar` (today's events from
+  ICS feeds on a 24 h timeline with a progress shade, now line and hover tooltips),
+  `workspaces` (Hyprland workspace grid), `windows` (an icon per window).
+- Nix flake with a NixOS module, and a systemd user service.
+- Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
+  [examples/left-clock](examples/left-clock).
+
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/miekmesserschmidt/days-of-our-lives/releases/tag/v0.1.0

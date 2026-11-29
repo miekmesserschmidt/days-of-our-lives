@@ -559,9 +559,9 @@ Python it subclasses `dool_plugin.Plugin` (6.0). Both give the same structure:
 ## 5. The bar (`crates/bar`)
 
 1. **main.rs** — CLI (`run` default, `check-config`, `plugins list`,
-   `plugins init <plugin> [instance]`, `--config-dir`, `--log-level`, `--help`,
-   `--version`). `run`: load config, set up the logger (7.4), take the single-instance
-   lock (7.3), block SIGTERM/SIGINT/SIGHUP and wait for them on one `sigwait` thread
+   `plugins init <plugin> [instance]`, `--config-dir`, `--log-level`, `--no-lock`,
+   `--help`, `--version`). `run`: load config, set up the logger (7.4), take the
+   single-instance lock (7.3; skipped with `--no-lock`), block SIGTERM/SIGINT/SIGHUP and wait for them on one `sigwait` thread
    (handed to the GTK main loop to quit cleanly), discover plugins (dropping those
    whose `--describe` reports a newer protocol), then run a `gtk::Application`
    (`NON_UNIQUE` — the lock does that job). `activate` checks
@@ -792,6 +792,12 @@ Crates: `ureq` (HTTP), `icalendar` (parse), `rrule` (recurrences), `chrono`, `ch
 | `tooltip` | `true` | show a tooltip with the event's name when hovering an event |
 | `tooltip_details` | `true` | add time range, calendar name and location (if any) below the name |
 | `hover_outline` | `""` | outline colour of the hovered event; `""` = `style.color` |
+| `show_date` | `true` | header at the start of the time axis: a calendar icon, the short day name and the day of the month (`Sun 29`; `Sun` over `29` on a vertical bar; the text shrinks to fit narrow day bands); dropped when it would take more than a third of the time axis |
+| `today_highlight` | `""` | background of today's date header; `""` = `style.color` at 15 % |
+| `return_to_current_day` | `true` | after browsing with the wheel, return to today once the pointer has left the slot |
+| `return_to_current_day_timeout_s` | `10` | delay of that return in seconds (`0` = at once); re-entering the slot cancels it |
+| `reverse_scroll` | `false` | swap the wheel directions: up = next day, down = previous day |
+| `display_days_backward`, `display_days_forward` | `0`, `0` | also show this many days before / after the current day; the days share the cross axis equally (2 px apart) — rows on a horizontal bar, columns on a vertical one — each with its own header and 24 h timeline, aligned so an hour is at the same place in every day; at most 31 days in all |
 | `[[calendars]]` | — | one table per feed: exactly one of `url` (https://, webcal:// or file://), `url_file` (a file containing a secret URL) or `path` (a local .ics file, relative to the instance's file); `color`; optional `name`; optional `show_text` (default `true`; `false` draws that feed's events without titles, tooltips still work) |
 
 ```toml
@@ -845,8 +851,8 @@ expand = true
   line is always inside the timeline and `t = length × minutes_since_midnight / 1440`.
   DST days (23 h / 25 h) still use a 24 h axis; times are placed by local wall-clock
   time, so the skipped/repeated hour simply looks empty/overlapping.
-- Every event rectangle (incl. all-day ones) carries `id="ev-<n>"` (`n` = index into
-  today's event list), so the bar's `targets` tell the plugin which event is under
+- Every event rectangle (incl. all-day ones) carries `id="ev-<n>"` (`n` counts through the
+  events of all shown days, first day first); each date header is `date-<k>` (`k` = index of the shown day), so the bar's `targets` tell the plugin which event is under
   the pointer — no geometry code in the plugin. The hovered event gets a
   `hover_outline` stroke.
 
@@ -863,7 +869,17 @@ expand = true
   third line with `LOCATION` when present.
 - When the layout changes under a still pointer (minute tick, new feed data), the
   bar re-hit-tests and sends a fresh `mousemove` (4.7), so the tooltip follows.
-- Clicks and wheel: no action (confirmed for v1). Today only; no browsing to other days.
+- Hovering the date header shows the full date (`Sunday 29 November 2026`).
+- `Wheel`: `dy > 0` (scroll down) shows the next day, `dy < 0` the previous one;
+  `reverse_scroll` swaps them (e.g. for a touchpad with natural scrolling, where
+  moving the fingers down sends `dy < 0`). A
+  past day is fully shaded, a future day not at all; the now line is only drawn on
+  today. The tooltip is hidden; the bar's re-hit-test brings it back for the new frame.
+- `Leave` while another day is shown (and `return_to_current_day`): a thread sleeps
+  `return_to_current_day_timeout_s` and sends `Msg::ReturnToToday(n)`, `n` = the
+  number of the leave; any later `Enter`/`Leave` makes it stale.
+- At midnight the shown day follows to the new day only if it was today.
+- Clicks: no action.
 
 **Tests:** fixture `.ics` files for recurrence/exception/timezone/all-day/midnight
 cases → `expand`; lane assignment; `map(t, lane)` for both orientations; SVG
@@ -1080,7 +1096,8 @@ Both ways are documented; the systemd unit is shipped in the package
 
 The bar refuses to start a second copy for the same Wayland display (`flock` on
 `$XDG_RUNTIME_DIR/days-of-our-lives-$WAYLAND_DISPLAY.lock`), so using both by
-accident is harmless. Reserved space is owned by the layer surfaces, so nothing needs
+accident is harmless. `--no-lock` skips the lock, so a development build (`run.sh`)
+can run next to the installed bar. Reserved space is owned by the layer surfaces, so nothing needs
 cleaning up after a crash.
 
 ### 7.4 Logging
@@ -1159,7 +1176,7 @@ cleaning up after a crash.
   including empty workspaces. No drag-to-move windows.
 - **Running apps** — one icon per window (no grouping).
 - **Calendar** — full 24 h axis; secret ICS URLs only (no Basic auth/OAuth); no click
-  action; today only (no browsing days).
+  action; up to 31 days side by side (the wheel moves them by one day).
 - **Config reload** — TOML is read at startup only; CSS reloads live.
 - **Tooltips** — plain text with `\n` line breaks, native GTK tooltips.
 - **Deployment** — NixOS module writes `/etc`; systemd user unit shipped and
