@@ -1,0 +1,17 @@
+[package]
+name = "dool-plugin-day-display"
+description = "days-of-our-lives plugin: the current date (and time) from an SVG template"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dool-plugin-sdk.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+log.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+
+[dev-dependencies]
+serde_json.workspace = true

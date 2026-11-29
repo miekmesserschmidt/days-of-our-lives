@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- The default template of dool-plugin-day-display: a one-day calendar page with
+       the short month name and the day of the month. -->
+  <rect x="9" y="14" width="82" height="80" rx="11" fill="#fafafa"/>
+  <path d="M9 38 V25 a11 11 0 0 1 11 -11 H80 a11 11 0 0 1 11 11 V38 Z" fill="#ef4136"/>
+  <g fill="#fafafa">
+    <circle cx="31" cy="25" r="6"/>
+    <circle cx="69" cy="25" r="6"/>
+  </g>
+  <g fill="#3b4b4f">
+    <rect x="27.5" y="5" width="7" height="24" rx="3.5"/>
+    <rect x="65.5" y="5" width="7" height="24" rx="3.5"/>
+  </g>
+  <g fill="#3b4b4f" font-family="{font}" font-weight="600" text-anchor="middle">
+    <text x="50" y="57" font-size="17" letter-spacing="1">{shortmonth:upper}</text>
+    <text x="50" y="88" font-size="34">{daynum}</text>
+  </g>
+</svg>

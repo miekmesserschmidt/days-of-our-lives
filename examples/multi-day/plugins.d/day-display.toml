@@ -1,0 +1,7 @@
+plugin = "day-display"
+template = ""                  # the built-in one-day calendar page (month + day number)
+tooltip = "{day} {daynum}{ordinal} {month} {year}, week {week}"
+
+[position]
+bar = ["top", "right"]
+section = "start"

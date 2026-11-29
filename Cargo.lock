@@ -283,6 +283,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dool-plugin-day-display"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "dool-plugin-sdk",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dool-plugin-sdk"
 version = "0.3.0"
 dependencies = [

@@ -8,3 +8,9 @@
 /* Three days need room across the time axis: rows of ~18 px, columns of ~34 px. */
 .bar#top   { min-height: 58px; }
 .bar#right { min-width: 106px; padding: 4px 0; }
+
+/* day-display: the calendar page is square, day-text is 3 : 1. */
+.bar#top   #day-display { min-width: 58px; }
+.bar#top   #day-text    { min-width: 150px; }
+.bar#right #day-display { min-height: 90px; }
+.bar#right #day-text    { min-height: 40px; }

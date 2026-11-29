@@ -1032,6 +1032,54 @@ from synthetic `targets` (focus/close dispatch strings, tooltip text); SVG snaps
 
 ---
 
+### 6.5 Current date — `dool-plugin-day-display` (Rust)
+
+**What it shows:** the current date (and optionally the time), drawn from an SVG
+template with `{tag}`s. The built-in template (compiled into the binary; printed by
+`dool-plugin-day-display --default-template`) is a one-day calendar page: red header
+with binder rings, the short month name and the day of the month.
+
+**Config:**
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `template` | `""` | `""` = the built-in page; or the path of an SVG (relative to the instance's file) |
+| `tooltip` | `"{day} {daynum} {month} {year}"` | hover tooltip, same tags; `""` = none |
+| `timezone` | `""` | IANA zone; `""` = local time |
+| `interval_ms` | `0` | redraw interval; `0` = as often as the template needs (minute; second with `{second}`; 100 ms with `{millisecond}`); otherwise at least 10 |
+
+**Tags** (example values for Sunday 29 November 2026, 14:05:09.042, UTC+2):
+
+| Tag | Example | Tag | Example |
+|-----|---------|-----|---------|
+| `{year}` | `2026` | `{shortyear}` | `26` |
+| `{month}` | `November` | `{shortmonth}` | `Nov` |
+| `{monthnum}` | `11` | `{daynum}` | `29` |
+| `{ordinal}` | `th` (29th) | `{day}` | `Sunday` |
+| `{shortday}` | `Sun` | `{weekday}` | `7` (ISO, Monday = 1) |
+| `{yearday}` | `333` | `{week}` | `48` (ISO week) |
+| `{date}` | `2026-11-29` | `{time}` | `14:05` |
+| `{hour}` | `14` | `{hour12}` | `2` |
+| `{ampm}` | `PM` | `{minute}` | `05` |
+| `{second}` | `09` | `{millisecond}` | `042` |
+| `{utcoffset}` | `+02:00` | `{color}`, `{font}` | the slot's CSS text colour / font family |
+
+- Formats after a colon: `{month:upper}`, `{day:lower}` for words; a width for numbers,
+  `{daynum:02}` zero-padded, `{daynum:2}` space-padded. `hour`, `minute`, `second` are
+  zero-padded to 2 and `millisecond` to 3 by default, so `{hour:1}` drops the padding.
+- Only known tags with a valid format are replaced; other braces (CSS in `<style>`,
+  typos) stay as they are. Unknown `{word}`s are logged as a warning.
+- Values are XML-escaped in the SVG.
+- The template is parsed once at start; a timer (`tick::every`, aligned to the
+  interval) updates the time and re-renders, and the runtime only sends frames that
+  changed — so a date-only template sends one frame a day.
+- The bar scales the template to the slot keeping its aspect ratio (its
+  `viewBox`/`width`/`height`), so size the slot with CSS (`#<instance> { min-width: … }`).
+
+**Tests:** every tag against its documented example; padding/case formats; CSS and
+unknown braces left alone; XML escaping; redraw interval from the finest tag; config
+errors naming the key.
+
 ## 7. Packaging, installation and startup
 
 ### 7.1 Nix packages

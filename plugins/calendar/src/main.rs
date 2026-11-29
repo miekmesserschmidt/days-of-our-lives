@@ -44,8 +44,8 @@ return_to_current_day_timeout_s = 10
 # Swap the scroll directions (up = next day), e.g. to match a touchpad with natural
 # scrolling.
 reverse_scroll = false
-# Also show this many days after / before the current day, side by side (0 and 0 =
-# just one day).
+# Also show this many days after / before the current day (0 and 0 = just one day):
+# rows on a horizontal bar, columns on a vertical one.
 display_days_forward = 0
 display_days_backward = 0
 

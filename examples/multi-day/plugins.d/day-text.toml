@@ -1,0 +1,9 @@
+# A second day-display instance with a custom template (day-text.svg, next to this
+# file): the date over the time. It uses {second}, so it redraws every second.
+plugin = "day-display"
+template = "day-text.svg"
+tooltip = "{date} {time} (UTC{utcoffset})"
+
+[position]
+bar = ["top", "right"]
+section = "end"

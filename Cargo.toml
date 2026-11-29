@@ -6,6 +6,7 @@ members = [
     "plugins/calendar",
     "plugins/workspaces",
     "plugins/windows",
+    "plugins/day-display",
 ]
 
 [workspace.package]

@@ -54,7 +54,7 @@ cargo build --manifest-path "$root/Cargo.toml" --workspace "${cargo_flags[@]}"
 target="$root/target/$profile"
 bin="$root/target/dool-bin-$profile"
 mkdir -p "$bin"
-for plugin in calendar windows workspaces; do
+for plugin in calendar day-display windows workspaces; do
     ln -sf "$target/dool-plugin-$plugin" "$bin/dool-plugin-$plugin"
 done
 ln -sf "$root/plugins/clock/clock.py" "$bin/dool-plugin-clock"

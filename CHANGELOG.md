@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **day-display** plugin: the current date (and time) from an SVG template. Tags such
+  as `{daynum}`, `{day}`, `{shortday}`, `{month}`, `{shortmonth}`, `{year}`, `{week}`,
+  `{hour}`, `{minute}`, `{second}`, `{millisecond}`, with formats like `{month:upper}`
+  and `{daynum:02}`. Built-in template: a one-day calendar page; `template` points at
+  your own SVG; `--default-template` prints the built-in one. Redraws only as often
+  as the template needs.
+- Example [examples/multi-day](examples/multi-day) shows day-display with the built-in
+  page and a custom template.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

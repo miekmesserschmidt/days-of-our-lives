@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" width="120" height="40">
+  <!-- A custom day-display template. Tags in braces are filled in; the colour and
+       font come from the bar's CSS. -->
+  <g font-family="{font}" fill="{color}" text-anchor="middle">
+    <text x="60" y="15" font-size="13" fill-opacity="0.8">{shortday} {daynum} {shortmonth:upper}</text>
+    <text x="60" y="35" font-size="18" font-weight="600">{hour}:{minute}:{second}</text>
+  </g>
+</svg>
