@@ -18,7 +18,7 @@ Included plugins:
 | Plugin | What it shows |
 |--------|---------------|
 | `clock` (Python) | an analogue clock, rendered by [py-analogue-clock](https://github.com/miekmesserschmidt/py-analogue-clock); your own SVG faces work |
-| `today` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header with a calendar icon; horizontal or vertical |
+| `today` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header ("sun 29"); horizontal or vertical |
 | `workspaces` | a grid of Hyprland workspaces with their windows as tiny rectangles; click to switch |
 | `windows` | an icon per window on the active workspace; click to focus |
 | `day-display` | the current date (and time) from an SVG template with `{tags}` like `{daynum}`, `{month}`, `{hour}`; by default a one-day calendar page; point `template` at your own SVG |
@@ -211,7 +211,7 @@ event_text_color = "#11111b"       # titles on the events
 tooltip = true                     # hover tooltips
 tooltip_details = true             # add time, calendar name and location
 hover_outline = ""                 # outline of the hovered event; "" = text colour
-show_date = true                   # header per day: calendar icon + "Sun 29"
+show_date = true                   # header per day: "sun 29" on one line
 today_highlight = ""               # header background on today; "" = light text colour
 return_to_current_day = true       # back to today after the pointer leaves …
 return_to_current_day_timeout_s = 10   # … this many seconds later (0 = at once)

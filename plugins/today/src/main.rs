@@ -33,7 +33,7 @@ event_text_color = "#11111b"
 tooltip = true
 tooltip_details = true
 hover_outline = ""
-# A header with a calendar icon, the short day name and the day of the month.
+# A header with the short day name and the day of the month on one line ("sun 29").
 show_date = true
 # Background of the header while today is shown; "" = a light shade of the text colour.
 today_highlight = ""
@@ -464,13 +464,9 @@ impl Plugin for Calendar {
                     (true, c) => format!(r#"fill="{c}""#),
                 };
                 s.rect(d.rect.x + 1.0, d.rect.y + 1.0, d.rect.w - 2.0, d.rect.h - 2.0, &format!(r#"id="date-{k}" rx="3" {fill}"#));
-                calendar_icon(&mut s, d.icon, &text_color);
-                let (name, number) = (date.format("%a").to_string(), date.format("%-d").to_string());
-                let texts = if d.lines.len() == 1 { vec![format!("{name} {number}")] } else { vec![name, number] };
-                for ((x, y), t) in d.lines.iter().zip(texts) {
-                    let anchor = if geo.vertical { "middle" } else { "start" };
-                    s.text(*x, *y, &t, &format!(r#"font-size="{}" font-family="{family}" fill="{text_color}" text-anchor="{anchor}""#, num(d.font_size)));
-                }
+                let anchor = if geo.vertical { "middle" } else { "start" };
+                let text = date.format("%a %-d").to_string().to_lowercase();
+                s.text(d.text.0, d.text.1, &text, &format!(r#"font-size="{}" font-family="{family}" fill="{text_color}" text-anchor="{anchor}""#, num(d.font_size)));
             }
 
             // Hour ticks and labels.
@@ -523,21 +519,6 @@ impl Plugin for Calendar {
             first_id += day.events.len();
         }
         s.finish()
-    }
-}
-
-/// A tear-off calendar page: outline, header line, two binder rings and a grid of days.
-fn calendar_icon(s: &mut Svg, r: dool_plugin_sdk::Rect, color: &str) {
-    let u = r.w / 16.0;
-    let stroke = format!(r#"stroke="{color}" stroke-width="{}" stroke-linecap="round" fill="none""#, num((1.2 * u).max(1.0)));
-    s.rect(r.x + u, r.y + 2.5 * u, 14.0 * u, 12.5 * u, &format!(r#"rx="{}" {stroke}"#, num(1.5 * u)));
-    s.line(r.x + u, r.y + 6.0 * u, r.x + 15.0 * u, r.y + 6.0 * u, &stroke);
-    for x in [5.0, 11.0] {
-        s.line(r.x + x * u, r.y + u, r.x + x * u, r.y + 4.0 * u, &stroke);
-    }
-    for (row, col) in (0..2).flat_map(|row| (0..3).map(move |col| (row, col))) {
-        let (x, y) = (r.x + (4.0 + 4.0 * col as f64) * u, r.y + (9.0 + 3.5 * row as f64) * u);
-        s.rect(x - u, y - u, 2.0 * u, 2.0 * u, &format!(r#"fill="{color}""#));
     }
 }
 
@@ -700,12 +681,12 @@ mod tests {
     }
 
     #[test]
-    fn date_header_shows_icon_day_name_and_highlights_today() {
+    fn date_header_shows_day_name_and_highlights_today() {
         let mut c = cal();
         c.cfg.show_date = true;
         let f = frame(480.0, 30.0, "horizontal");
         let h = c.render(&f);
-        assert!(h.contains(">Mon 5<") && h.contains(r#"fill-opacity="0.15""#), "2026-01-05 is today, a Monday: {h}");
+        assert!(h.contains(">mon 5<") && h.contains(r#"fill-opacity="0.15""#), "2026-01-05 is today, a Monday: {h}");
         assert!(!h.contains(r##"<line x1="240" y1="0" x2="240" y2="30" stroke="#ff5555""##), "the timeline starts after the header: {h}");
 
         let mut out = Out::default();
@@ -714,10 +695,10 @@ mod tests {
 
         c.mouse(&wheel(1.0), &f, &mut Out::default());
         let next = c.render(&f);
-        assert!(next.contains(">Tue 6<") && !next.contains(r#"fill-opacity="0.15""#), "{next}");
+        assert!(next.contains(">tue 6<") && !next.contains(r#"fill-opacity="0.15""#), "{next}");
 
         let v = c.render(&frame(48.0, 480.0, "vertical"));
-        assert!(v.contains(">Tue<") && v.contains(">6<"), "two lines on a vertical bar: {v}");
+        assert!(v.contains(">tue 6<"), "one line on a vertical bar too: {v}");
     }
 
     #[test]
@@ -738,7 +719,7 @@ mod tests {
         ev(2, "Review");
         let f = frame(480.0, 34.0, "horizontal");
         let h = c.render(&f);
-        for text in [r#"id="date-0""#, r#"id="date-2""#, ">Sun 4<", ">Mon 5<", ">Tue 6<", r#"id="ev-2""#] {
+        for text in [r#"id="date-0""#, r#"id="date-2""#, ">sun 4<", ">mon 5<", ">tue 6<", r#"id="ev-2""#] {
             assert!(h.contains(text), "{text}: {h}");
         }
         assert_eq!(h.matches(r#"fill-opacity="0.15""#).count(), 1, "only today is highlighted");

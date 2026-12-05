@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
 
 - **day-display** plugin: the current date (and time) from an SVG template. Tags such
@@ -22,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 - The **calendar** plugin is now called **today**: `plugin = "today"`, executable
   `dool-plugin-today`, cache in `~/.cache/days-of-our-lives/today/`. Its options are
   unchanged (feeds are still `[[calendars]]`).
+- **today**: the date header has no calendar icon any more; it shows the day as one
+  lowercase line (`sat 5`), on vertical bars too.
 
 ## [0.3.0] - 2026-11-29
 
@@ -85,6 +89,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/miekmesserschmidt/days-of-our-lives/releases/tag/v0.1.0

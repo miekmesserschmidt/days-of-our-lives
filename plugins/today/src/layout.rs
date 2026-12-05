@@ -61,43 +61,33 @@ pub fn assign_lanes(spans: &[(f64, f64)]) -> (Vec<usize>, usize) {
     (lanes, lane_end.len().max(1))
 }
 
-/// The date header at the start of the time axis: a calendar icon, the short day name
-/// and the day of the month.
+/// The date header at the start of the time axis: the short day name and the day of the
+/// month on one line ("sun 29").
 pub struct DateBox {
     pub rect: Rect,
-    /// Square for the icon.
-    pub icon: Rect,
-    /// Text baselines: one line ("Sun 29") on a horizontal bar, two centred lines
-    /// ("Sun", "29") below the icon on a vertical one.
-    pub lines: Vec<(f64, f64)>,
+    /// Text baseline: the start of the line on a horizontal bar, its centre on a vertical one.
+    pub text: (f64, f64),
     /// The text shrinks to fit narrow day bands.
     pub font_size: f64,
 }
 
 fn date_box(geo: &Geo, font_size: f64) -> Option<DateBox> {
     let b = geo.breadth;
-    let (rect, icon, lines, font_size) = if geo.vertical {
-        let f = font_size.min((b - 2.0) / (3.0 * 0.62)).max(4.0); // "Sun"
-        let icon = (b * 0.45).clamp(6.0, 20.0).min(b - 2.0).max(1.0);
-        let ic = Rect { x: (b - icon) / 2.0, y: 4.0, w: icon, h: icon };
-        let y0 = ic.y + icon + 2.0 + f;
-        let len = 4.0 + icon + 3.0 + 2.0 * (f + 1.0) + 3.0;
-        (Rect { x: 0.0, y: 0.0, w: b, h: len }, ic, vec![(b / 2.0, y0), (b / 2.0, y0 + f + 1.0)], f)
+    let (rect, text, font_size) = if geo.vertical {
+        let f = font_size.min((b - 2.0) / (6.0 * 0.62)).max(4.0); // "sun 29"
+        let len = f + 8.0;
+        (Rect { x: 0.0, y: 0.0, w: b, h: len }, (b / 2.0, (len + f * 0.7) / 2.0), f)
     } else {
         let f = font_size.min(b - 2.0).max(4.0);
-        let icon = (b - 8.0).clamp((b - 2.0).clamp(1.0, 6.0), 20.0);
-        let ic = Rect { x: 3.0, y: (b - icon) / 2.0, w: icon, h: icon };
-        let x = ic.x + icon + 3.0;
-        let len = x + 6.0 * 0.62 * f + 4.0; // "Sun 29"
-        (Rect { x: 0.0, y: 0.0, w: len, h: b }, ic, vec![(x, (b + f * 0.7) / 2.0)], f)
+        let len = 4.0 + 6.0 * 0.62 * f + 4.0; // "sun 29"
+        (Rect { x: 0.0, y: 0.0, w: len, h: b }, (4.0, (b + f * 0.7) / 2.0), f)
     };
     // Never let the header take more than a third of the day.
     if (if geo.vertical { rect.h } else { rect.w }) > geo.len / 3.0 {
         return None;
     }
     let (dx, dy) = if geo.vertical { (geo.cross, geo.start) } else { (geo.start, geo.cross) };
-    let shift = |r: Rect| Rect { x: r.x + dx, y: r.y + dy, ..r };
-    Some(DateBox { rect: shift(rect), icon: shift(icon), lines: lines.into_iter().map(|(x, y)| (x + dx, y + dy)).collect(), font_size })
+    Some(DateBox { rect: Rect { x: rect.x + dx, y: rect.y + dy, ..rect }, text: (text.0 + dx, text.1 + dy), font_size })
 }
 
 /// Split the cross axis into `n` equal bands (one per day) with `gap` between them, so

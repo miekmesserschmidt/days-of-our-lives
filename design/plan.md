@@ -792,7 +792,7 @@ Crates: `ureq` (HTTP), `icalendar` (parse), `rrule` (recurrences), `chrono`, `ch
 | `tooltip` | `true` | show a tooltip with the event's name when hovering an event |
 | `tooltip_details` | `true` | add time range, calendar name and location (if any) below the name |
 | `hover_outline` | `""` | outline colour of the hovered event; `""` = `style.color` |
-| `show_date` | `true` | header at the start of the time axis: a calendar icon, the short day name and the day of the month (`Sun 29`; `Sun` over `29` on a vertical bar; the text shrinks to fit narrow day bands); dropped when it would take more than a third of the time axis |
+| `show_date` | `true` | header at the start of the time axis: the short day name and the day of the month, lowercase on one line (`sun 29`, on both orientations; the text shrinks to fit narrow day bands); dropped when it would take more than a third of the time axis |
 | `today_highlight` | `""` | background of today's date header; `""` = `style.color` at 15 % |
 | `return_to_current_day` | `true` | after browsing with the wheel, return to today once the pointer has left the slot |
 | `return_to_current_day_timeout_s` | `10` | delay of that return in seconds (`0` = at once); re-entering the slot cancels it |
