@@ -1,0 +1,10 @@
+# CPU (blue), memory (green), network (purple, scaled to the busiest moment shown) and
+# battery (yellow) over the last 5 minutes. Flashes red
+# while the battery is below 15 % and discharging. Hover for the current values.
+plugin = "resources"
+minutes = 5
+
+[position]
+bar = ["top", "right"]
+section = "end"
+order = -2

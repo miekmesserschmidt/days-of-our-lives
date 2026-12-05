@@ -228,7 +228,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "days-of-our-lives"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "dool-plugin-day-display"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -280,8 +280,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dool-plugin-resources"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "dool-plugin-sdk",
+ "log",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "dool-plugin-sdk"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "log",
@@ -292,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "dool-plugin-today"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -308,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "dool-plugin-weather"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -324,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "dool-plugin-windows"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "dool-plugin-sdk",
@@ -336,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "dool-plugin-workspaces"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "dool-plugin-sdk",

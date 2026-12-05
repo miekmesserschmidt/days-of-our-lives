@@ -18,3 +18,7 @@
 /* weather: the built-in template is 2 : 1. */
 .bar#top   #weather { min-width: 116px; }
 .bar#right #weather { min-height: 53px; }
+
+/* resources: a graph, wider than high on the top bar. */
+.bar#top   #resources { min-width: 120px; }
+.bar#right #resources { min-height: 60px; }

@@ -23,6 +23,7 @@ Included plugins:
 | `windows` | an icon per window on the active workspace; click to focus |
 | `day-display` | the current date (and time) from an SVG template with `{tags}` like `{daynum}`, `{month}`, `{hour}`; by default a one-day calendar page; point `template` at your own SVG |
 | `weather` | the weather at a place (name or coordinates) from [Open-Meteo](https://open-meteo.com): an icon, the current temperature and today's min–max from an SVG template; hover for a short report ("high uv, cloudy with 60% chance of thundershowers late afternoon") |
+| `resources` | a graph of the last few minutes of CPU, memory, network and battery, one coloured line each; flashes when the battery runs low |
 
 The full design is in [design/plan.md](design/plan.md).
 
@@ -154,7 +155,8 @@ dool-plugin-<name> --default-config      # a plugin's documented default config
 - [examples/multi-day](examples/multi-day) — the calendar showing yesterday, today
   and tomorrow on a top bar (as rows) and a right bar (as columns); scroll through the
   days, it returns to today after 5 s. Also `day-display` twice: the built-in calendar
-  page and a custom template with the date and a ticking time; and the `weather`.
+  page and a custom template with the date and a ticking time; the `weather`; and a
+  `resources` graph.
 
 ## Plugins
 
@@ -453,6 +455,60 @@ the slot in CSS to match its aspect ratio, e.g. `#weather { min-width: 64px; }` 
 Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Icons:
 [Meteocons](https://github.com/basmilius/meteocons) by Bas Milius (MIT), in
 `plugins/weather/icons/`.
+
+### resources
+
+A graph of the last few minutes: CPU use (the average over all cores), memory use,
+network traffic and the battery level, each a line in its own colour, 0 % at the
+bottom and 100 % at the top. New samples come in at the right. **Hover** for the
+current values (network: down and up separately, and the current scale).
+
+When the battery is below `battery_low_threshold` % and discharging, the slot
+**flashes** in `panic_color` (twice a second) and shows the battery percentage, until
+it is plugged in or charged above the threshold.
+
+```toml
+plugin = "resources"
+minutes = 5                        # the graph shows the last … minutes
+sample_seconds = 2                 # a point every … seconds (at least 0.5)
+show_cpu = true
+cpu_color = "#89b4fa"
+show_ram = true
+ram_color = "#a6e3a1"
+show_network = true                # received + sent bytes per second
+network_color = "#cba6f7"
+network_interfaces = []            # [] = the physical ones; or e.g. ["wlan0", "eth0"]
+network_scale_kb = 0               # top of the graph in kB/s; 0 = automatic
+show_battery = true
+battery_color = "#f9e2af"
+line_width = 1.5
+panic_on_battery_low = true        # flash while the battery is low and discharging
+battery_low_threshold = 15         # % below which the battery counts as low
+panic_color = "#f38ba8"
+tooltip = true
+
+[position]
+bar = "main"
+section = "end"
+```
+
+- CPU use comes from `/proc/stat`, memory from `/proc/meminfo` (caches count as free:
+  used = 1 − `MemAvailable` / `MemTotal`), batteries from `/sys/class/power_supply`
+  (the average of the system batteries; mouse or headset batteries are ignored).
+  Without a battery there is no battery line and no flashing.
+- Network traffic comes from `/proc/net/dev`, on the interfaces with a device behind
+  them (`/sys/class/net/<name>/device`: Ethernet, Wi-Fi, USB modems), so `lo`,
+  bridges, VPN tunnels and container links don't count the same traffic twice. Set
+  `network_interfaces` to choose them yourself (the bar log lists the ones counted).
+- The network line is scaled automatically: the top of the graph is the busiest
+  moment shown, rounded up to 1, 2 or 5 × 10ⁿ bytes/s, at least 10 kB/s (so an idle
+  connection stays near the bottom). It rescales as bursts scroll in and out; hover
+  to see the scale. `network_scale_kb` fixes it instead (faster traffic is drawn at
+  the top).
+- `panic_on_battery_low` works with `show_battery = false` too.
+- The graph starts empty and fills from the right; it is not kept across restarts.
+- Give the slot a size in CSS, e.g. `#resources { min-width: 80px; }` on a horizontal
+  bar or `min-height` on a vertical one.
 
 ## Styling
 

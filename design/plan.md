@@ -77,6 +77,7 @@ plugins/
   day-display/                # Rust:   dool-plugin-day-display (template.rs, main.rs, templates/)
   weather/                    # Rust:   dool-plugin-weather (forecast.rs, template.rs, icons.rs,
                               #         main.rs, templates/, icons/ = Meteocons, testdata/)
+  resources/                  # Rust:   dool-plugin-resources (sample.rs, main.rs)
   examples/hello.sh           # 10-line shell plugin used in docs and tests
   examples/mouse-echo         # debug plugin (Python): logs every mouse message, id'd hit areas
 examples/etc/days-of-our-lives/
@@ -1145,6 +1146,66 @@ loop. The place and the last forecast are cached in
 and units, so a restart shows the weather at once and offline. Each distinct error is
 logged once; the last good forecast stays on screen.
 
+### 6.7 Resources — `dool-plugin-resources` (Rust)
+
+**What it shows:** a graph of the last `minutes` of CPU use (the average over all
+cores), memory use, network traffic and the battery level, one polyline per resource in its own colour.
+Time runs left → right with the newest sample at the right edge, in both orientations;
+values run 0 % (bottom) → 100 % (top). Hover: the current values. While the battery is
+low and discharging, the slot flashes.
+
+**Config:**
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `minutes` | `5` | length of the graph (more than 0) |
+| `sample_seconds` | `2` | sampling interval (at least 0.5); at most 5000 points per line |
+| `show_cpu`, `show_ram`, `show_battery` | `true` | draw that line |
+| `cpu_color`, `ram_color`, `battery_color` | `#89b4fa`, `#a6e3a1`, `#f9e2af` | line colours |
+| `show_network` | `true` | draw the network line |
+| `network_color` | `#cba6f7` | its colour |
+| `network_interfaces` | `[]` | interfaces to count; `[]` = those with `/sys/class/net/<name>/device` |
+| `network_scale_kb` | `0` | top of the graph in kB/s; `0` = automatic |
+| `line_width` | `1.5` | stroke width |
+| `panic_on_battery_low` | `true` | flash while the battery is low and discharging (also with `show_battery = false`) |
+| `battery_low_threshold` | `15` | percentage (0–100); the battery is low *below* it |
+| `panic_color` | `#f38ba8` | colour of the flash |
+| `tooltip` | `true` | hover tooltip |
+
+**Data** (`sample.rs`, parsers on text and readers on a directory, so tested without
+the real files):
+- CPU: the `cpu` line of `/proc/stat`; use = Δbusy / Δtotal over the first 8 fields,
+  idle = idle + iowait. The first sample has no CPU value.
+- Memory: 1 − `MemAvailable` / `MemTotal` from `/proc/meminfo`.
+- Network: received + sent bytes from `/proc/net/dev`, per interface between two
+  readings (interfaces in only one reading are skipped; a counter that went back
+  counts 0), divided by the measured time between them. The first sample has none.
+  Default interfaces: those with a `device` link, so `lo`, bridges, tunnels and veths
+  don't count the same traffic again; logged at start.
+- Network scale: automatic = the busiest total in the history, at least 10 kB/s,
+  rounded up to 1, 2 or 5 × 10ⁿ bytes/s; recomputed on every render, so the line
+  rescales as bursts scroll in and out. A fixed `network_scale_kb` clips at the top.
+  The tooltip shows down / up and the current scale.
+- Battery: every `/sys/class/power_supply/*` with `type` = `Battery` and `scope` ≠
+  `Device` (skips mice, headsets); the average `capacity`, discharging if any
+  `status` is `Discharging`. None → no battery line, no panic.
+
+**Threads:** one samples every `sample_seconds` (starting at once) and sends the sample
+to the main loop, which keeps a ring buffer of `minutes × 60 / sample_seconds + 1`
+samples. With `panic_on_battery_low`, a 500 ms timer toggles the flash phase; it only
+causes a redraw while panicking. A missing value breaks a line into segments.
+
+**Flash:** in the "on" phase a full-slot rectangle in `panic_color` under the lines;
+in both phases the battery percentage, bold, centred, in the CSS text colour.
+
+**Tests:** `/proc/stat`, `/proc/meminfo` and `/proc/net/dev` parsing, network rates
+(chosen interfaces, counter resets, physical interfaces from a fake `/sys/class/net`),
+automatic and fixed network scale, rate formatting, CPU use between readings, battery
+averaging and skipping device batteries (fake `power_supply` dir), the sampler on fake
+files, polyline points (scrolling in from the right, gaps), flashing only below the
+threshold while discharging and enabled, tooltip text, default config = documented
+config, config errors naming the key.
+
 ## 7. Packaging, installation and startup
 
 ### 7.1 Nix packages
@@ -1245,6 +1306,7 @@ cleaning up after a crash.
 | 11 | Nix packages, NixOS module, systemd unit, logging to file, example configs, README | `nix build` succeeds | done |
 | 12 | **day-display** plugin | built-in page and custom templates, redraw only as needed | done |
 | 13 | **weather** plugin | place name or coordinates, icon + temperatures from a template, hover report, offline cache | done |
+| 14 | **resources** plugin | CPU / memory / network / battery lines over the last minutes, flashing on low battery | done |
 
 ## 9. Testing
 
@@ -1271,7 +1333,9 @@ cleaning up after a crash.
     and a shipped icon for every WMO code, template tags/escaping, the default
     template drawn by resvg (icon pixels present), geocoding with region qualifiers,
     cache keyed by the settings, config errors naming the key. No test touches the
-    network.
+    network;
+  - resources: `/proc` parsing, network rates and battery reading on fake files,
+    polyline points and gaps, network scaling, when it flashes, tooltip, config errors.
 - **Clock plugin**: `pytest plugins/clock/tests` (hands rotated, `auto` interval,
   relative face path, fallback on a broken face, protocol end to end).
 - **Manual** (done on Hyprland 0.55.4, single monitor): top and left bars, margins,

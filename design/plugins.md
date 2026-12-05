@@ -36,3 +36,18 @@ like the day-display it uses an svg template: show the weather with an appropria
 (publicly available icons). the template should handle the min, max and current temperature.
 
 on hover: a short weather report, e.g. "high uv, cloudy with 60% chance of thundershowers late afternoon".
+
+# resources plugin
+
+create a resources plugin
+
+it should display a graph over the last X minutes (specified in config) of (specify whether to display or not in config each of the following):
+  average cpu usage over all cores
+  ram usage 
+  battery level
+
+the config should specify the line color for each resource.
+
+the config should have a bool option for panic on battery low. the config should have a low threshhold for what constitutes a low battery percentage. 
+
+if panic on bettery low is set and the battery is lower than the threshold,  the resources plugin should flash appropriately to let the user know that the battery is about to run out.

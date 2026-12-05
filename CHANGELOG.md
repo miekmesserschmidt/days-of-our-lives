@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+### Added
+
+- **resources** plugin: a graph of the last `minutes` (default 5) of CPU use (the
+  average over all cores), memory use, network traffic and the battery level, one
+  line each, in `cpu_color`, `ram_color`, `network_color` and `battery_color`;
+  `show_cpu`, `show_ram`, `show_network` and `show_battery` switch lines off. The
+  network line counts the physical interfaces (or `network_interfaces`) and scales
+  itself to the busiest moment shown (or to `network_scale_kb`). Hover for the current values. With
+  `panic_on_battery_low` (default `true`), the slot flashes in `panic_color` and shows
+  the battery percentage while the battery is below `battery_low_threshold` % (default
+  15) and discharging.
+- [examples/multi-day](examples/multi-day) shows the resources graph on both bars.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
@@ -104,7 +119,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.2.0...v0.3.0
