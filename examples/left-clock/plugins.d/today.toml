@@ -1,4 +1,4 @@
-plugin = "calendar"
+plugin = "today"
 refresh_seconds = 120     # reload the feeds every 2 minutes
 orientation = "vertical"   # time runs top → bottom
 hour_labels = false        # no room for labels in 48 px

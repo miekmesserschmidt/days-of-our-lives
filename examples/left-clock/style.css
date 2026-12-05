@@ -9,4 +9,4 @@
 #clock      { min-height: 64px; }   /* a square face */
 #workspaces { min-height: 32px; }   /* 4 × 4 cells of 16:9 in 64 px */
 #windows    { min-height: 280px; }  /* 5 icons of 56 px */
-#calendar    { min-height: 600px; }  /* 5 icons of 56 px */
+#today    { min-height: 600px; }  /* 5 icons of 56 px */

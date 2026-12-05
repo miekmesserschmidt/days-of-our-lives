@@ -267,22 +267,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dool-plugin-calendar"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "chrono",
- "chrono-tz",
- "dirs",
- "dool-plugin-sdk",
- "log",
- "rrule",
- "serde",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "dool-plugin-day-display"
 version = "0.3.0"
 dependencies = [
@@ -304,6 +288,22 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+]
+
+[[package]]
+name = "dool-plugin-today"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "dirs",
+ "dool-plugin-sdk",
+ "log",
+ "rrule",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

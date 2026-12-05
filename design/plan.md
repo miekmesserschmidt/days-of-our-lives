@@ -23,11 +23,11 @@ bar to show a tooltip. Looks are plain **GTK CSS**. That is the whole system.
 
 ```
 ┌──────────────── bar (GTK4 window on a wlr-layer-shell surface) ──────────┐
-│ [clock slot]   [calendar slot ...............]   [workspaces] [windows] │
+│ [clock slot]   [today slot ..................]   [workspaces] [windows] │
 └──────┬──────────────────┬─────────────────────────────┬────────────┬─────┘
        │ stdin: init/resize/style/mouse… (JSON lines)   │            │
        ▼ stdout: svg / tooltip / log                    ▼            ▼
- dool-plugin-clock   dool-plugin-calendar   dool-plugin-workspaces  dool-plugin-windows
+ dool-plugin-clock   dool-plugin-today   dool-plugin-workspaces  dool-plugin-windows
    (Python)              (Rust)                  (Rust)                (Rust)
 ```
 
@@ -71,7 +71,7 @@ plugin-sdk-python/
   dool_plugin.py              # one-file Python equivalent of run() (for the clock & 3rd parties)
 plugins/
   clock/                      # Python: dool-plugin-clock (clock.py, faces/, tests/)
-  calendar/                   # Rust:   dool-plugin-calendar (ics.rs, layout.rs, main.rs)
+  today/                      # Rust:   dool-plugin-today (ics.rs, layout.rs, main.rs)
   workspaces/                 # Rust:   dool-plugin-workspaces
   windows/                    # Rust:   dool-plugin-windows (icons.rs, main.rs)
   examples/hello.sh           # 10-line shell plugin used in docs and tests
@@ -310,10 +310,10 @@ JSON on stdin and prints JSON on stdout).
  ┌────────────────────────────────────────────────────┐
  │ config.rs ─► bars.rs ─► layer-shell window (GTK4)  │
  │                           │ slot "clock"    ◄──────┼── svg ─────────────┐
- │                           │ slot "calendar" ◄──────┼── svg / tooltip ───┼──┐
+ │                           │ slot "today" ◄────────┼── svg / tooltip ───┼──┐
  │ plugin_host.rs  ──────────┴── mouse/resize/style ──┼──────────────────► │  │
  └────────────────────────────────────────────────────┘                    │  │
-                                              dool-plugin-clock ───────────┘  dool-plugin-calendar
+                                              dool-plugin-clock ───────────┘  dool-plugin-today
                                               (thread: ticker)                (threads: ICS fetcher, minute ticker)
 ```
 
@@ -768,7 +768,7 @@ back to the library's default face.
   assert a valid SVG with the hands rotated as expected; `auto` interval detection;
   relative `face` path resolution; fallback on a broken face.
 
-### 6.2 Day calendar — `dool-plugin-calendar` (Rust)
+### 6.2 Day calendar — `dool-plugin-today` (Rust)
 
 **What it shows:** today's events from one or more ICS feeds on a timeline covering
 the **full 24 hours** (00:00 → 24:00, not configurable), each feed in its own
@@ -801,7 +801,7 @@ Crates: `ureq` (HTTP), `icalendar` (parse), `rrule` (recurrences), `chrono`, `ch
 | `[[calendars]]` | — | one table per feed: exactly one of `url` (https://, webcal:// or file://), `url_file` (a file containing a secret URL) or `path` (a local .ics file, relative to the instance's file); `color`; optional `name`; optional `show_text` (default `true`; `false` draws that feed's events without titles, tooltips still work) |
 
 ```toml
-plugin = "calendar"
+plugin = "today"
 orientation = "auto"
 [[calendars]]
 name = "work"
@@ -822,7 +822,7 @@ expand = true
 
 - One **fetcher thread** per feed: reload every `refresh_seconds` →
   `Msg::Fetched(i, Result<String>)`. Successful downloads are cached in
-  `~/.cache/days-of-our-lives/calendar/<instance>-<i>.ics`; the cache is loaded at
+  `~/.cache/days-of-our-lives/today/<instance>-<i>.ics`; the cache is loaded at
   start so events appear instantly and survive being offline. Failures keep the last
   good data and log a `warn` (once per error kind, not every retry).
 - `tick::every_minute` → `Msg::Tick` (moves the now line; when the date has changed,
@@ -1116,7 +1116,7 @@ programs.days-of-our-lives = {
   '';
   plugins = {                          # -> /etc/days-of-our-lives/plugins.d/<name>.toml
     clock    = { plugin = "clock"; position = { bar = "main"; section = "start"; }; };
-    calendar = { plugin = "calendar"; calendars = [ { url = "…"; color = "#89b4fa"; } ]; };
+    today = { plugin = "today"; calendars = [ { url = "…"; color = "#89b4fa"; } ]; };
   };
   systemd.enable = true;               # user service started with the graphical session (7.3)
 };
@@ -1153,7 +1153,7 @@ cleaning up after a crash.
 - Bar and plugin messages go to **stderr** (→ journal under systemd) **and** to
   `$XDG_STATE_HOME/days-of-our-lives/bar.log` (default
   `~/.local/state/days-of-our-lives/bar.log`).
-- One line per message: `2026-11-22T16:55:42 WARN  [calendar@main/DP-1] calendars[0]: fetch failed: …`.
+- One line per message: `2026-11-22T16:55:42 WARN  [today@main/DP-1] calendars[0]: fetch failed: …`.
   Plugin `log` messages and plugin stderr lines are prefixed with `[instance@bar/output]`.
   Secret calendar URLs are never logged (only scheme and host).
 - Level from `log_level = "info"` in `config.toml`, overridable with `--log-level`.
@@ -1176,7 +1176,7 @@ cleaning up after a crash.
 | 7 | `plugin-sdk` (`run`, `svg`, `tick`, `hypr`) + **workspaces** plugin | grid updates live, clicking switches workspace | done |
 | 8 | **windows** plugin | icons of the active workspace, grid size respected, click focuses | done |
 | 9 | `dool_plugin.py` + **clock** plugin (Python) | face renders, ticks every second | done |
-| 10 | **calendar** plugin | multiple ICS feeds in colours, now line, both orientations, offline cache, hover tooltip | done |
+| 10 | **today** plugin (was calendar) | multiple ICS feeds in colours, now line, both orientations, offline cache, hover tooltip | done |
 | 11 | Nix packages, NixOS module, systemd unit, logging to file, example configs, README | `nix build` succeeds | done |
 
 ## 9. Testing

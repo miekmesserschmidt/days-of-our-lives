@@ -18,7 +18,7 @@ Included plugins:
 | Plugin | What it shows |
 |--------|---------------|
 | `clock` (Python) | an analogue clock, rendered by [py-analogue-clock](https://github.com/miekmesserschmidt/py-analogue-clock); your own SVG faces work |
-| `calendar` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header with a calendar icon; horizontal or vertical |
+| `today` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header with a calendar icon; horizontal or vertical |
 | `workspaces` | a grid of Hyprland workspaces with their windows as tiny rectangles; click to switch |
 | `windows` | an icon per window on the active workspace; click to focus |
 | `day-display` | the current date (and time) from an SVG template with `{tags}` like `{daynum}`, `{month}`, `{hour}`; by default a one-day calendar page; point `template` at your own SVG |
@@ -118,7 +118,7 @@ Each file is one plugin instance, named after the file (`clock.toml` → instanc
 Besides the plugin's own keys, every file has:
 
 ```toml
-plugin = "calendar"       # required: runs dool-plugin-calendar
+plugin = "today"       # required: runs dool-plugin-today
 enabled = true            # false switches the instance off
 
 [position]
@@ -136,7 +136,7 @@ Relative paths in a plugin's config are relative to its TOML file; `~/` is `$HOM
 days-of-our-lives                        # run the bar (same as `run`)
 days-of-our-lives check-config           # validate everything, show missing plugins
 days-of-our-lives plugins list           # installed plugins and which instances use them
-days-of-our-lives plugins init calendar [instance]   # write a plugin's documented
+days-of-our-lives plugins init today [instance]      # write a plugin's documented
                                                      # default config to plugins.d/
 days-of-our-lives --config-dir DIR --log-level debug
 days-of-our-lives --no-lock              # run even if a bar is already running
@@ -181,7 +181,7 @@ SVG, or around an element `id="transform-center"` (per hand:
 `transform-center-hour`, `-minute`, `-second`). See
 [examples/left-clock/plugins.d/clock.svg](examples/left-clock/plugins.d/clock.svg).
 
-### calendar
+### today
 
 Events from ICS feeds on a 24 h timeline, one colour per feed, with the elapsed part of
 the day shaded and a "now" line. Overlapping events share the width in lanes; all-day
@@ -198,7 +198,7 @@ events are a thin strip.
   aligned timelines.
 
 ```toml
-plugin = "calendar"
+plugin = "today"
 orientation = "auto"               # horizontal | vertical | auto (= follow the bar)
 refresh_seconds = 120              # reload every feed this often (minimum 10)
 show_all_day = true                # thin strip for all-day events
@@ -231,7 +231,7 @@ url = "https://example.com/work.ics"           # https://, webcal:// or file://
 
 Feeds handle recurring events (`RRULE`, `RDATE`, `EXDATE`, moved or cancelled
 instances), time zones and all-day events. Downloads are cached in
-`~/.cache/days-of-our-lives/calendar/`, so events show at once and offline. Secret URLs
+`~/.cache/days-of-our-lives/today/`, so events show at once and offline. Secret URLs
 are never logged.
 
 ### workspaces
@@ -384,7 +384,7 @@ tooltip
 .bar.horizontal { min-height: 36px; }       /* thickness */
 .bar.vertical   { min-width: 56px; }
 #clock { min-width: 36px; }                 /* slot size along the bar */
-.bar#side #calendar { min-height: 400px; }  /* per bar */
+.bar#side #today { min-height: 400px; }  /* per bar */
 .slot:hover { background-color: rgba(255, 255, 255, 0.1); }
 ```
 

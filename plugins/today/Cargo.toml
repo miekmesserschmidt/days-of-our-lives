@@ -1,5 +1,5 @@
 [package]
-name = "dool-plugin-calendar"
+name = "dool-plugin-today"
 description = "days-of-our-lives plugin: today's events from ICS feeds on a timeline"
 version.workspace = true
 edition.workspace = true

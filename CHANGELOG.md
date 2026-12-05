@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
 - Example [examples/multi-day](examples/multi-day) shows day-display with the built-in
   page and a custom template.
 
+### Changed
+
+- The **calendar** plugin is now called **today**: `plugin = "today"`, executable
+  `dool-plugin-today`, cache in `~/.cache/days-of-our-lives/today/`. Its options are
+  unchanged (feeds are still `[[calendars]]`).
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

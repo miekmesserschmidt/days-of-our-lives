@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "crates/bar",
     "crates/plugin-sdk",
-    "plugins/calendar",
+    "plugins/today",
     "plugins/workspaces",
     "plugins/windows",
     "plugins/day-display",

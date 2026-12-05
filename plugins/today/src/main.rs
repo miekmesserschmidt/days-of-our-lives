@@ -1,4 +1,4 @@
-//! dool-plugin-calendar: today's events from one or more ICS feeds on a 24 h timeline,
+//! dool-plugin-today: today's events from one or more ICS feeds on a 24 h timeline,
 //! each feed in its own colour. The elapsed part of the day is shaded like a progress
 //! bar and a "now" line runs across the events. Hovering an event shows its name.
 //! More days before and after can be shown side by side. The wheel steps through the
@@ -16,7 +16,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const DEFAULT_CONFIG: &str = r##"plugin = "calendar"
+const DEFAULT_CONFIG: &str = r##"plugin = "today"
 # horizontal | vertical | auto (= follow the bar)
 orientation = "auto"
 # How often every feed (url, url_file or path) is reloaded, in seconds (minimum 10).
@@ -177,7 +177,7 @@ struct Calendar {
 }
 
 fn cache_path(instance: &str, i: usize) -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("days-of-our-lives").join("calendar").join(format!("{instance}-{i}.ics"))
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("days-of-our-lives").join("today").join(format!("{instance}-{i}.ics"))
 }
 
 fn fetch(url: &str) -> Result<String, String> {
@@ -543,7 +543,7 @@ fn calendar_icon(s: &mut Svg, r: dool_plugin_sdk::Rect, color: &str) {
 
 fn main() {
     dool_plugin_sdk::run::<Calendar>(
-        dool_plugin_sdk::Describe { name: "calendar", description: "a day's events from ICS feeds on a timeline", version: env!("CARGO_PKG_VERSION") },
+        dool_plugin_sdk::Describe { name: "today", description: "a day's events from ICS feeds on a timeline", version: env!("CARGO_PKG_VERSION") },
         DEFAULT_CONFIG,
     )
 }

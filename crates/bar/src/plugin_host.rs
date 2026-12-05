@@ -23,7 +23,7 @@ pub struct PluginProcess {
 }
 
 impl PluginProcess {
-    /// `label` prefixes the plugin's log lines, e.g. `calendar@main/DP-1`.
+    /// `label` prefixes the plugin's log lines, e.g. `today@main/DP-1`.
     pub fn spawn(path: &Path, label: &str, env: &[(&str, String)], init: &BarMsg) -> std::io::Result<(Self, async_channel::Receiver<HostEvent>)> {
         let mut cmd = Command::new(path);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

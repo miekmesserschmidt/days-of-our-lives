@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn errors_name_the_file_and_key() {
         let d = tmp("err");
-        write(&d.join("etc"), "plugins.d/cal.toml", "plugin = \"calendar\"\n[position]\nsection = \"middle\"\n");
+        write(&d.join("etc"), "plugins.d/cal.toml", "plugin = \"today\"\n[position]\nsection = \"middle\"\n");
         let e = format!("{:#}", load(&d.join("etc"), &d.join("user")).unwrap_err());
         assert!(e.contains("plugins.d/cal.toml") && e.contains("position.section"), "{e}");
     }

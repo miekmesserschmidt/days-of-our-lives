@@ -1,4 +1,4 @@
-plugin = "calendar"
+plugin = "today"
 orientation = "auto"           # rows on the top bar, columns on the right bar
 
 display_days_backward = 1      # yesterday …
