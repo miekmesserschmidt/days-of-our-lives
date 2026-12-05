@@ -1,6 +1,6 @@
 # Example: the calendar showing yesterday, today and tomorrow, on two bars at once
-# (with day-display at the start: a calendar page, and at the end: a custom template
-# with the date and time — plugins.d/day-text.svg):
+# (with day-display at the start: a calendar page, and at the end: the weather and a
+# custom template with the date and time — plugins.d/day-text.svg):
 #   a top bar, where the days are stacked as rows (time runs left → right), and
 #   a right bar, where the days are columns side by side (time runs top → bottom).
 # Every day has its own date header (today's is highlighted) and the same hour lines

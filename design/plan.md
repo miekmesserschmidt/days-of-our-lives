@@ -74,6 +74,9 @@ plugins/
   today/                      # Rust:   dool-plugin-today (ics.rs, layout.rs, main.rs)
   workspaces/                 # Rust:   dool-plugin-workspaces
   windows/                    # Rust:   dool-plugin-windows (icons.rs, main.rs)
+  day-display/                # Rust:   dool-plugin-day-display (template.rs, main.rs, templates/)
+  weather/                    # Rust:   dool-plugin-weather (forecast.rs, template.rs, icons.rs,
+                              #         main.rs, templates/, icons/ = Meteocons, testdata/)
   examples/hello.sh           # 10-line shell plugin used in docs and tests
   examples/mouse-echo         # debug plugin (Python): logs every mouse message, id'd hit areas
 examples/etc/days-of-our-lives/
@@ -87,8 +90,8 @@ README.md
 
 Crates (kept short): `gtk4` (feature `v4_12`), `gtk4-layer-shell`, `resvg`,
 `async-channel`, `libc`, `serde`, `serde_json`, `toml`, `anyhow`, `dirs`, `log`,
-`chrono`. Plugins add only what they need (calendar: `ureq`, `rrule`, `chrono-tz`;
-windows: `freedesktop-icons`). Runtime: GTK ≥ 4.12 and gtk4-layer-shell ≥ 1.0
+`chrono`. Plugins add only what they need (today: `ureq`, `rrule`, `chrono-tz`;
+windows: `freedesktop-icons`; weather: `ureq`). Runtime: GTK ≥ 4.12 and gtk4-layer-shell ≥ 1.0
 (developed against GTK 4.22, gtk4-layer-shell 1.3, Hyprland 0.55).
 
 **History:** an earlier version of this plan used gpui (Zed's UI framework). The
@@ -1080,13 +1083,75 @@ with binder rings, the short month name and the day of the month.
 unknown braces left alone; XML escaping; redraw interval from the finest tag; config
 errors naming the key.
 
+### 6.6 Weather — `dool-plugin-weather` (Rust)
+
+**What it shows:** the weather at one place from [Open-Meteo](https://open-meteo.com)
+(free, no API key, CC BY 4.0 data), drawn from an SVG template with `{tag}`s like
+day-display's. The built-in template (`dool-plugin-weather --default-template`, 2 : 1)
+shows the weather icon, the current temperature and today's min–max. Hover: a short
+report, "high uv, cloudy with 60% chance of thundershowers late afternoon", and the
+temperatures.
+
+**Config:**
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `location` | `""` | a city or suburb, geocoded once; `"Name, Region, Country"` keeps the first result whose regions/country contain every part after the first comma. Either this or `latitude` + `longitude` |
+| `latitude`, `longitude` | — | decimal degrees, instead of `location` |
+| `name` | `""` | shown as `{place}`; `""` = the geocoded name (or the coordinates) |
+| `temperature_unit` | `"celsius"` | `celsius` \| `fahrenheit` (passed to Open-Meteo) |
+| `wind_speed_unit` | `"kmh"` | `kmh` \| `ms` \| `mph` \| `kn` |
+| `refresh_minutes` | `15` | fetch interval (at least 1); after a failure, retry within a minute |
+| `template` | `""` | `""` = built-in; or the path of an SVG (relative to the instance's file) |
+| `icon_style` | `"fill"` | `fill` (Meteocons in colour) \| `monochrome` (`currentColor` = the CSS text colour) |
+| `tooltip` | `"{report}\n{temp}{unit} now, {min}–{max}{unit} today · {place}"` | same tags; `""` = none |
+
+**Tags:** `{icon}` (an `<svg viewBox="0 0 128 128">` without a size, so it fills the
+`<svg x y width height>` it is placed in; inserted unescaped), `{temp}`, `{min}`,
+`{max}`, `{feels}`, `{unit}`, `{summary}`, `{report}`, `{chance}`, `{uv}`,
+`{humidity}`, `{wind}`, `{windunit}`, `{place}`, `{updated}`, `{color}`, `{font}`.
+Words take `upper`/`lower`. Numbers are rounded; `–` while there is no forecast.
+
+**Data:** one request per refresh to `api.open-meteo.com/v1/forecast` with
+`current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m`,
+`hourly=weather_code,precipitation_probability,uv_index`,
+`daily=temperature_2m_max,temperature_2m_min`, `timezone=auto`, `forecast_days=2`.
+All times are local to the place, and "now" is the response's `current.time`, so
+`forecast.rs` is pure and tested without a clock.
+
+**Report:** over the hours from now to 12 h ahead:
+1. UV: the highest index — moderate (3–5), high (6–7), very high (8–10), extreme (11+);
+   nothing below 3.
+2. The current conditions in words (WMO code: "sunny"/"clear" by day/night, "partly
+   cloudy", "light rain", "thundershowers", …).
+3. "with N% chance of <rain | drizzle | showers | snow | thundershowers | …> <when>":
+   the first hour with the highest chance among the hours whose code is wet or whose
+   chance is at least 30 %; left out under 20 %, and while it is already raining in
+   that hour. `<when>`: early morning (5–8), late morning (9–11), early afternoon
+   (12–14), late afternoon (15–17), this evening (18–20), tonight (21–23), overnight
+   (0–4), with "tomorrow" for later days.
+
+**Icons:** Meteocons static SVGs (MIT, `icons/LICENSE`), fill and monochrome, 25 per
+style, compiled in with `include_str!`. WMO code → icon: clear / mostly clear /
+partly cloudy (day and night variants), overcast, fog, drizzle, sleet (freezing
+drizzle/rain), rain (light: partly cloudy with rain; heavy: extreme rain), snow
+(likewise), thunderstorms with rain or hail; unknown → "not-available", which is
+always drawn monochrome (the coloured one is dark grey).
+
+**Threads and caching:** one thread geocodes (once; the result is cached) and then
+fetches the forecast every `refresh_minutes`, sending the JSON (validated) to the main
+loop. The place and the last forecast are cached in
+`~/.cache/days-of-our-lives/weather/<instance>.json`, keyed by location, coordinates
+and units, so a restart shows the weather at once and offline. Each distinct error is
+logged once; the last good forecast stays on screen.
+
 ## 7. Packaging, installation and startup
 
 ### 7.1 Nix packages
 
 `flake.nix` + `nix/packages.nix`:
 
-- `packages.bar`: one `rustPlatform.buildRustPackage` for the bar and the three Rust
+- `packages.bar`: one `rustPlatform.buildRustPackage` for the bar and the Rust
   plugins (plain `cargoLock.lockFile`, all dependencies from crates.io;
   `wrapGAppsHook4`, `gtk4`, `gtk4-layer-shell`). Installs the systemd unit and the
   examples under `share/`.
@@ -1178,6 +1243,8 @@ cleaning up after a crash.
 | 9 | `dool_plugin.py` + **clock** plugin (Python) | face renders, ticks every second | done |
 | 10 | **today** plugin (was calendar) | multiple ICS feeds in colours, now line, both orientations, offline cache, hover tooltip | done |
 | 11 | Nix packages, NixOS module, systemd unit, logging to file, example configs, README | `nix build` succeeds | done |
+| 12 | **day-display** plugin | built-in page and custom templates, redraw only as needed | done |
+| 13 | **weather** plugin | place name or coordinates, icon + temperatures from a template, hover report, offline cache | done |
 
 ## 9. Testing
 
@@ -1198,7 +1265,13 @@ cleaning up after a crash.
     orientations), hover tooltip text and anchor, precise config errors;
   - workspaces: grid aspect and window scaling, hover highlight and tooltip text;
   - windows: desktop-file matching (exact, reverse-DNS, `StartupWMClass`), ordering,
-    `+N` overflow and its tooltip.
+    `+N` overflow and its tooltip;
+  - weather: parsing a real Open-Meteo response, the report (UV, conditions, likeliest
+    precipitation and part of the day, no "chance of rain" while it rains), words
+    and a shipped icon for every WMO code, template tags/escaping, the default
+    template drawn by resvg (icon pixels present), geocoding with region qualifiers,
+    cache keyed by the settings, config errors naming the key. No test touches the
+    network.
 - **Clock plugin**: `pytest plugins/clock/tests` (hands rotated, `auto` interval,
   relative face path, fallback on a broken face, protocol end to end).
 - **Manual** (done on Hyprland 0.55.4, single monitor): top and left bars, margins,
@@ -1223,6 +1296,9 @@ cleaning up after a crash.
 - **Workspaces grid** — a fixed numbered set `first..first+columns*rows-1`,
   including empty workspaces. No drag-to-move windows.
 - **Running apps** — one icon per window (no grouping).
+- **Weather** — Open-Meteo (free, no key, global) for forecasts and geocoding;
+  Meteocons icons compiled into the binary; no clock reads: "now" is the forecast's
+  own `current.time`, local to the place.
 - **Calendar** — full 24 h axis; secret ICS URLs only (no Basic auth/OAuth); no click
   action; up to 31 days side by side (the wheel moves them by one day).
 - **Config reload** — TOML is read at startup only; CSS reloads live.

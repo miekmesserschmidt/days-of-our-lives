@@ -14,3 +14,7 @@
 .bar#top   #day-text    { min-width: 150px; }
 .bar#right #day-display { min-height: 90px; }
 .bar#right #day-text    { min-height: 40px; }
+
+/* weather: the built-in template is 2 : 1. */
+.bar#top   #weather { min-width: 116px; }
+.bar#right #weather { min-height: 53px; }

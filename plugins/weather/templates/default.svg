@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100">
+  <!-- The default template of dool-plugin-weather: the weather icon, the current
+       temperature and today's min–max. The icon fills the <svg> box around it. -->
+  <svg x="0" y="0" width="100" height="100">{icon}</svg>
+  <g fill="{color}" font-family="{font}">
+    <text x="98" y="56" font-size="44" font-weight="600">{temp}°</text>
+    <text x="100" y="86" font-size="22" fill-opacity="0.7">{min}°–{max}°</text>
+  </g>
+</svg>

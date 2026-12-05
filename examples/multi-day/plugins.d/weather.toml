@@ -1,0 +1,9 @@
+# The weather in Pretoria from Open-Meteo, fetched every 15 minutes: the icon, the
+# current temperature and today's min–max. Hover for a short report.
+plugin = "weather"
+location = "Pretoria"
+
+[position]
+bar = ["top", "right"]
+section = "end"
+order = -1

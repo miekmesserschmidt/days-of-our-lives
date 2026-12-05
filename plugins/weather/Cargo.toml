@@ -1,0 +1,20 @@
+[package]
+name = "dool-plugin-weather"
+description = "days-of-our-lives plugin: the weather from Open-Meteo, drawn from an SVG template"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dool-plugin-sdk.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+dirs.workspace = true
+chrono.workspace = true
+ureq = "3"
+
+[dev-dependencies]
+resvg.workspace = true
+toml.workspace = true

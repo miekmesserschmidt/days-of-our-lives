@@ -22,6 +22,7 @@ Included plugins:
 | `workspaces` | a grid of Hyprland workspaces with their windows as tiny rectangles; click to switch |
 | `windows` | an icon per window on the active workspace; click to focus |
 | `day-display` | the current date (and time) from an SVG template with `{tags}` like `{daynum}`, `{month}`, `{hour}`; by default a one-day calendar page; point `template` at your own SVG |
+| `weather` | the weather at a place (name or coordinates) from [Open-Meteo](https://open-meteo.com): an icon, the current temperature and today's min–max from an SVG template; hover for a short report ("high uv, cloudy with 60% chance of thundershowers late afternoon") |
 
 The full design is in [design/plan.md](design/plan.md).
 
@@ -153,7 +154,7 @@ dool-plugin-<name> --default-config      # a plugin's documented default config
 - [examples/multi-day](examples/multi-day) — the calendar showing yesterday, today
   and tomorrow on a top bar (as rows) and a right bar (as columns); scroll through the
   days, it returns to today after 5 s. Also `day-display` twice: the built-in calendar
-  page and a custom template with the date and a ticking time.
+  page and a custom template with the date and a ticking time; and the `weather`.
 
 ## Plugins
 
@@ -366,6 +367,92 @@ attributes, and their values are XML-escaped. For example:
 - Use several instances (e.g. `plugins.d/day-display.toml` and `plugins.d/day-text.toml`,
   both `plugin = "day-display"`) for several looks; see
   [examples/multi-day](examples/multi-day).
+
+### weather
+
+The weather at a place, from [Open-Meteo](https://open-meteo.com) (free, no API key),
+drawn from an SVG template like day-display's. The built-in template shows the weather
+icon, the current temperature and today's min–max. **Hover** for a short report:
+"high uv, cloudy with 60% chance of thundershowers late afternoon" and the
+temperatures.
+
+```toml
+plugin = "weather"
+location = "Pretoria"              # a city or suburb; "Hatfield, England" narrows it down
+# latitude = -25.7449              # … or coordinates instead (with location = "")
+# longitude = 28.1878
+name = ""                          # shown as {place}; "" = the place found / coordinates
+temperature_unit = "celsius"       # celsius | fahrenheit
+wind_speed_unit = "kmh"            # kmh | ms | mph | kn
+refresh_minutes = 15               # fetch the forecast this often (at least 1)
+template = ""                      # "" = the built-in one, or the path of your SVG
+icon_style = "fill"                # fill (in colour) | monochrome (in the CSS text colour)
+tooltip = "{report}\n{temp}{unit} now, {min}–{max}{unit} today · {place}"   # "" = none
+
+[position]
+bar = "main"
+section = "end"
+```
+
+- **Location:** a place name is looked up once with Open-Meteo's geocoding (by name
+  only, so the first match wins). Add a region or country after a comma when the name
+  is ambiguous: `"Hatfield, England"`, `"Springfield, Illinois"`, `"Paris, FR"`. If
+  nothing matches, the log lists the places that were found. Small suburbs may be
+  missing; use the nearest town or `latitude`/`longitude`.
+- The forecast (and the place) is cached in `~/.cache/days-of-our-lives/weather/`, so
+  it shows at once on start and offline. After a failed fetch it tries again within a
+  minute.
+- Before the first forecast arrives, numbers show as `–` and the icon as "N/A".
+
+**Tags** (in the template and the tooltip; example values):
+
+| Tag | Value | Example |
+|-----|-------|---------|
+| `{icon}` | the weather icon: an `<svg>` that fills the element it is in | see below |
+| `{temp}` | current temperature, rounded | `28` |
+| `{min}` / `{max}` | today's lowest / highest temperature | `17` / `31` |
+| `{feels}` | apparent ("feels like") temperature | `26` |
+| `{unit}` | `°C` or `°F` | `°C` |
+| `{summary}` | the current conditions | `partly cloudy` |
+| `{report}` | UV (moderate or worse), conditions, and the likeliest rain, snow or storm in the next 12 hours | `high uv, cloudy with 60% chance of thundershowers late afternoon` |
+| `{chance}` | highest chance of precipitation in the next 12 hours, % | `60` |
+| `{uv}` | highest UV index in the next 12 hours | `9` |
+| `{humidity}` | relative humidity, % | `18` |
+| `{wind}` / `{windunit}` | wind speed / its unit | `15` / `km/h` |
+| `{place}` | the place name (or `name`) | `Pretoria` |
+| `{updated}` | time of the forecast, local to the place | `17:15` |
+| `{color}` / `{font}` | the slot's CSS text colour / font family | `#cdd6f4` |
+
+Words take `upper` / `lower` (`{summary:upper}`). Times of day in the report are local
+to the place: "early morning" (5–8 h), "late morning", "early afternoon", "late
+afternoon" (15–17 h), "this evening", "tonight", "overnight" (0–4 h), "tomorrow …".
+
+**Writing a template.** Start from the built-in one:
+
+```bash
+dool-plugin-weather --default-template > ~/.config/days-of-our-lives/plugins.d/weather.svg
+```
+
+then set `template = "weather.svg"`. Put `{icon}` inside an `<svg>` with the position
+and size it should take; it keeps its square shape. For example, a wide one:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 60" width="240" height="60">
+  <svg x="0" y="0" width="60" height="60">{icon}</svg>
+  <g font-family="{font}" fill="{color}">
+    <text x="62" y="28" font-size="22" font-weight="600">{temp}{unit} {summary}</text>
+    <text x="62" y="50" font-size="15" fill-opacity="0.7">{min}–{max}{unit} · {chance}% rain</text>
+  </g>
+</svg>
+```
+
+The template is redrawn when a new forecast arrives (or the bar's style changes). Size
+the slot in CSS to match its aspect ratio, e.g. `#weather { min-width: 64px; }` on a
+32 px high bar for the built-in 2 : 1 template.
+
+Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Icons:
+[Meteocons](https://github.com/basmilius/meteocons) by Bas Milius (MIT), in
+`plugins/weather/icons/`.
 
 ## Styling
 

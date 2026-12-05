@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
+### Added
+
+- **weather** plugin: the weather at a place from Open-Meteo (free, no API key). The
+  place is a city or suburb name (`"Hatfield, England"` to narrow it down) or
+  `latitude`/`longitude`. Drawn from an SVG template like day-display's, with tags
+  such as `{icon}`, `{temp}`, `{min}`, `{max}`, `{unit}`, `{summary}`, `{chance}`,
+  `{uv}`; the built-in template shows the icon, the current temperature and today's
+  min–max. Hover for a short report ("high uv, cloudy with 60% chance of
+  thundershowers late afternoon"). Fetches every 15 minutes (`refresh_minutes`),
+  Celsius by default (`temperature_unit`), cached for offline starts. Icons:
+  Meteocons (MIT), in colour or monochrome.
+- [examples/multi-day](examples/multi-day) shows the weather on both bars.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
@@ -89,7 +104,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.1.0...v0.2.0

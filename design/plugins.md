@@ -26,3 +26,13 @@ show an icon for each window on currently active workspace.
 
 should be able to specify gridsize for the icons.
 
+# weather
+
+the weather at a geolocation given in the config (gps coordinates, or a city/suburb name).
+use an appropriate public weather service. update every fifteen minutes by default (settable).
+units celsius by default (settable).
+
+like the day-display it uses an svg template: show the weather with an appropriate icon
+(publicly available icons). the template should handle the min, max and current temperature.
+
+on hover: a short weather report, e.g. "high uv, cloudy with 60% chance of thundershowers late afternoon".
