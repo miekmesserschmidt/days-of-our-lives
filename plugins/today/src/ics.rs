@@ -30,6 +30,9 @@ pub struct Event {
     pub all_day: bool,
     /// Draw the title on the bar (per feed; set by the plugin after expanding).
     pub show_text: bool,
+    /// Fill opacity and stacking order (per feed; set by the plugin after expanding).
+    pub opacity: f64,
+    pub z_index: i32,
 }
 
 fn unfold(text: &str) -> Vec<String> {
@@ -266,6 +269,8 @@ pub fn expand(ics: &str, day: NaiveDate, calendar: &str, color: &str) -> Vec<Eve
                     color: color.to_owned(),
                     all_day,
                     show_text: true,
+                    opacity: 0.85,
+                    z_index: 0,
                 });
             }
         }

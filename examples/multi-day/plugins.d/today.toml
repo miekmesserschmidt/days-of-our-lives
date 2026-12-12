@@ -8,6 +8,11 @@ return_to_current_day = true   # after scrolling to other days, come back to tod
 return_to_current_day_timeout_s = 5   # … 5 s after the pointer leaves
 reverse_scroll = true           # Scroll down/up to go forward a day
 
+# Weather graphs over the events (temperature, rain, cloud cover) for the system's
+# location; hover the timeline for the values.
+[weather]
+enabled = true
+
 # The mock feeds of the left-clock example (recurring events, so every day has some).
 [[calendars]]
 name = "work"

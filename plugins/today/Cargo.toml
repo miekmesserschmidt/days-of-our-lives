@@ -16,3 +16,6 @@ chrono.workspace = true
 chrono-tz = "0.10"
 rrule = "0.14"
 ureq = "3"
+
+[dev-dependencies]
+toml.workspace = true

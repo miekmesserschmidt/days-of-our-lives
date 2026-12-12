@@ -18,7 +18,7 @@ Included plugins:
 | Plugin | What it shows |
 |--------|---------------|
 | `clock` (Python) | an analogue clock, rendered by [py-analogue-clock](https://github.com/miekmesserschmidt/py-analogue-clock); your own SVG faces work |
-| `today` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header ("sun 29"); horizontal or vertical |
+| `today` | today's events from ICS feeds (one colour per feed) on a 24 h timeline, with a progress shade and a "now" line; hover an event for its name; optionally several days (rows on a horizontal bar, columns on a vertical one); scroll for the next / previous day; a date header ("sun 29"); optional weather graphs (temperature, rain, cloud cover) over the events; horizontal or vertical |
 | `workspaces` | a grid of Hyprland workspaces with their windows as tiny rectangles; click to switch |
 | `windows` | an icon per window on the active workspace; click to focus |
 | `day-display` | the current date (and time) from an SVG template with `{tags}` like `{daynum}`, `{month}`, `{hour}`; by default a one-day calendar page; point `template` at your own SVG |
@@ -199,6 +199,11 @@ events are a thin strip.
 - **Several days:** `display_days_backward` / `display_days_forward` add days before /
   after the current one — rows on a horizontal bar, columns on a vertical one, with
   aligned timelines.
+- **Weather** (`[weather]`, off by default): graphs of the hourly temperature, rain
+  and cloud cover from [Open-Meteo](https://open-meteo.com), drawn over the events,
+  for 7 days back and 7 days ahead. **Hover** the timeline for a dot on every graph
+  and the weather at that moment in the tooltip ("sat 12 14:30 · 27.3 °C · rain
+  0.4 mm/h · cloud 60%"; below the event's details when over an event).
 
 ```toml
 plugin = "today"
@@ -226,16 +231,68 @@ display_days_forward = 0           # extra days after it (at most 31 days in all
 name = "work"                      # shown in tooltips
 color = "#89b4fa"                  # required
 show_text = true                   # false: blocks only (hover still shows the name)
+opacity = 0.85                     # fill opacity of the events, 0..1
+z_index = 0                        # stacking with the other feeds and the weather
+                                   # graphs (1..3 by default): higher = on top
 # exactly one of:
 url = "https://example.com/work.ics"           # https://, webcal:// or file://
 # url_file = "~/.config/days-of-our-lives/secrets/work-ics-url"   # a file holding a secret URL
 # path = "work.ics"                            # a local file
+
+[weather]                          # weather graphs over the events
+enabled = false
+# latitude = -25.7449              # both left out = the system's location (that of
+# longitude = 28.1878              # its time zone, e.g. Africa/Johannesburg)
+refresh_minutes = 30               # fetch the forecast this often (at least 5)
+zero_horizontal = "bottom"         # the graphs' zero side on a horizontal timeline: top | bottom
+zero_vertical = "left"             # … and on a vertical one: left | right
+
+[weather.temperature]              # a line, coloured by temperature
+show = true
+unit = "celsius"                   # celsius | fahrenheit
+color = ""                         # "" = blue when cold … red, maroon at 40 °C and above
+opacity = 1.0                      # 0..1
+z_index = 3                        # higher = on top
+width = 1.5                        # line width
+# min = 5                          # values at the zero side and the far side;
+# max = 35                         # left out = the forecast's range
+
+[weather.rain]                     # all precipitation per hour, filled below the line
+show = true
+unit = "mm"                        # mm | inch (per hour)
+color = "#3b82f6"
+opacity = 0.5
+z_index = 2
+width = 0                          # an outline on top of the area; 0 = none
+# min = 0
+# max = 10                         # left out: 10 mm/h (0.4 inch/h)
+
+[weather.cloud_cover]              # in %, filled below the line
+show = true
+unit = "percent"
+color = "#9ca3af"
+opacity = 0.35
+z_index = 1
+width = 0
+# min = 0
+# max = 100
 ```
 
 Feeds handle recurring events (`RRULE`, `RDATE`, `EXDATE`, moved or cancelled
 instances), time zones and all-day events. Downloads are cached in
 `~/.cache/days-of-our-lives/today/`, so events show at once and offline. Secret URLs
 are never logged.
+
+Weather: the forecast is fetched with `past_days = 7` and `forecast_days = 8` (today
+and 7 more), so the graphs are there while you scroll a week either way. Without
+`latitude` / `longitude` the place is that of the system's time zone (from `$TZ`,
+`/etc/localtime`, `/etc/timezone` or `timedatectl`, looked up in the tz database's
+`zone1970.tab`) — accurate to a region, which is good enough for the weather; set the
+coordinates for your exact place. Each graph spans its day band from `min` at the
+zero side to `max` at the other (values beyond are clipped), drawn over the events and
+under the past shade; the temperature colours are fixed per °C (-10 dark blue, 0 blue, 10
+light blue, 18 pale yellow, 25 orange, 32 red-orange, 36 red, 40 maroon). Forecasts
+are cached in `~/.cache/days-of-our-lives/today/<instance>-weather.json`.
 
 ### workspaces
 

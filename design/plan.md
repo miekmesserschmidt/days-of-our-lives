@@ -802,7 +802,8 @@ Crates: `ureq` (HTTP), `icalendar` (parse), `rrule` (recurrences), `chrono`, `ch
 | `return_to_current_day_timeout_s` | `10` | delay of that return in seconds (`0` = at once); re-entering the slot cancels it |
 | `reverse_scroll` | `false` | swap the wheel directions: up = next day, down = previous day |
 | `display_days_backward`, `display_days_forward` | `0`, `0` | also show this many days before / after the current day; the days share the cross axis equally (2 px apart) — rows on a horizontal bar, columns on a vertical one — each with its own header and 24 h timeline, aligned so an hour is at the same place in every day; at most 31 days in all |
-| `[[calendars]]` | — | one table per feed: exactly one of `url` (https://, webcal:// or file://), `url_file` (a file containing a secret URL) or `path` (a local .ics file, relative to the instance's file); `color`; optional `name`; optional `show_text` (default `true`; `false` draws that feed's events without titles, tooltips still work) |
+| `[weather]` | off | weather graphs over the events, see below |
+| `[[calendars]]` | — | one table per feed: exactly one of `url` (https://, webcal:// or file://), `url_file` (a file containing a secret URL) or `path` (a local .ics file, relative to the instance's file); `color`; optional `name`; optional `show_text` (default `true`; `false` draws that feed's events without titles, tooltips still work); optional `opacity` (events' fill, default `0.85`) and `z_index` (default `0`; stacks the feeds' events with each other and the weather graphs, higher = on top, events below graphs at equal values) |
 
 ```toml
 plugin = "today"
@@ -884,6 +885,31 @@ expand = true
   number of the leave; any later `Enter`/`Leave` makes it stale.
 - At midnight the shown day follows to the new day only if it was today.
 - Clicks: no action.
+
+**Weather graphs** (`weather.rs`, `[weather] enabled = true`):
+
+- One fetcher thread: Open-Meteo `hourly=temperature_2m,precipitation,cloud_cover`,
+  `past_days=7`, `forecast_days=8`, `timeformat=unixtime` (converted to local wall-clock
+  time) every `refresh_minutes` (default 30) → `Msg::Weather`. Cached in
+  `<instance>-weather.json` together with the request URL; a cache for other
+  coordinates or units is ignored.
+- Place: `latitude`/`longitude`, or the system's time zone (`$TZ`, `/etc/localtime`,
+  `/etc/timezone`, `timedatectl`) looked up in `zone1970.tab` / `zone.tab`. Without
+  either, the graphs are off and a warning is logged; the calendar still works.
+- Graphs `temperature` (line), `rain` (area; precipitation is an hourly sum, drawn
+  mid-hour) and `cloud_cover` (area), each with `show`, `unit`, `color`, `opacity`,
+  `z_index`, `width`, `min`, `max` (keys left out take that graph's defaults). Drawn
+  bottom (lowest `z_index`) first, after the events and before the past shade, over
+  the events band, clipped to each day's timeline; the zero is at `zero_horizontal`
+  / `zero_vertical`. The temperature line uses a `userSpaceOnUse` gradient across
+  the time axis, so each part has the colour of its temperature (fixed stops in °C:
+  -10 dark blue … 40 maroon). Gaps over 2 h in the data break the lines.
+- Hover: the pointer's position on a day's timeline (to the minute) puts a dot on
+  every graph (drawn last, over the shade) and adds
+  `sat 12 14:30 · 27.3 °C · rain 0.4 mm/h · cloud 60%` to the tooltip — below an
+  event's details, or alone without an anchor (GTK hides a tooltip once the pointer
+  leaves its anchor, so a small one at the pointer would vanish at the next motion;
+  without one the whole slot is the area and the tooltip shows at the cursor).
 
 **Tests:** fixture `.ics` files for recurrence/exception/timezone/all-day/midnight
 cases → `expand`; lane assignment; `map(t, lane)` for both orientations; SVG

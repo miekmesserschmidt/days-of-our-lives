@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Added
+
+- **today**: weather graphs over the events (`[weather]`, off by default): the hourly
+  temperature, rain (mm or inch per hour) and cloud cover (%) from Open-Meteo, 7 days
+  back to 7 days ahead. The place is `latitude`/`longitude`, or by default the
+  system's (the coordinates of its time zone). Per graph (`[weather.temperature]`,
+  `[weather.rain]`, `[weather.cloud_cover]`): `show`, `unit`, `color`, `opacity`,
+  `z_index`, `width` and the `min`/`max` of its scale. Rain and cloud cover are filled
+  below their line; the temperature line is coloured by temperature, from blue when
+  cold to maroon at 40 °C and above. `zero_horizontal` (top | bottom) and
+  `zero_vertical` (left | right) put the graphs' zero on either side. Hovering the
+  timeline puts a dot on every graph and adds the weather at that moment to the
+  tooltip. Forecasts are cached for offline starts.
+- **today**: per feed `opacity` (the events' fill, default 0.85) and `z_index`
+  (default 0), which stacks the feeds' events among each other and among the weather
+  graphs (higher = on top).
+- [examples/multi-day](examples/multi-day) shows the weather graphs.
+
 ## [0.7.0] - 2026-12-12
 
 ### Fixed
@@ -126,7 +146,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...v0.5.0

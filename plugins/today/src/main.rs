@@ -3,18 +3,22 @@
 //! bar and a "now" line runs across the events. Hovering an event shows its name.
 //! More days before and after can be shown side by side. The wheel steps through the
 //! days (down = next day); after the pointer leaves, the plugin can return to today.
+//! Optionally, graphs of the temperature, rain and cloud cover are drawn over the
+//! events; hovering shows the weather at that moment.
 
 mod ics;
 mod layout;
+mod weather;
 
 use anyhow::{bail, Result};
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use dool_plugin_sdk::svg::{check_color, esc, num, Svg};
 use dool_plugin_sdk::{tick, Frame, Mouse, Out, Plugin, Tx};
 use ics::Event;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::Duration;
+use weather::{Graph, Series, WeatherConfig};
 
 const DEFAULT_CONFIG: &str = r##"plugin = "today"
 # horizontal | vertical | auto (= follow the bar)
@@ -49,15 +53,70 @@ reverse_scroll = false
 display_days_forward = 0
 display_days_backward = 0
 
+# Weather graphs over the events, from Open-Meteo (free, no API key): hourly values
+# from 7 days back to 7 days ahead. Hover the timeline for the weather at that moment.
+[weather]
+enabled = false
+# Decimal degrees; leave both out for the system's location (the coordinates of its
+# time zone, e.g. Africa/Johannesburg).
+#   latitude = -25.7449
+#   longitude = 28.1878
+# How often to fetch the forecast, in minutes (at least 5).
+refresh_minutes = 30
+# The side where every graph's zero is: top | bottom on a horizontal timeline,
+# left | right on a vertical one.
+zero_horizontal = "bottom"
+zero_vertical = "left"
+
+# Every graph: show, unit, color, opacity (0..1), z_index (higher = on top), width
+# (the line; for rain and cloud cover an outline on top of the area, 0 = none), and
+# min / max: the values at the zero side and the far side.
+# The temperature line, coloured by temperature (blue when cold through yellow and
+# red to maroon at 40 °C and above) unless `color` is set. min / max: left out = the
+# forecast's range.
+[weather.temperature]
+show = true
+unit = "celsius"      # celsius | fahrenheit
+color = ""
+opacity = 1.0
+z_index = 3
+width = 1.5
+
+# Rain (all precipitation) per hour, filled below the line.
+[weather.rain]
+show = true
+unit = "mm"           # mm | inch (per hour)
+color = "#3b82f6"
+opacity = 0.5
+z_index = 2
+width = 0
+# min = 0
+# max = 10            # left out: 10 mm/h (0.4 inch/h) reaches the far side
+
+# Cloud cover in %, filled below the line.
+[weather.cloud_cover]
+show = true
+unit = "percent"
+color = "#9ca3af"
+opacity = 0.35
+z_index = 1
+width = 0
+# min = 0
+# max = 100
+
 # One table per feed, with a colour and exactly one of: `url` (https://, webcal://
 # or file://), `url_file` (a file that contains a secret URL) or `path` (a local
 # .ics file; relative paths are relative to this file).
 # show_text = false draws the feed's events without titles (hover still shows them).
+# opacity (0..1) is the events' fill; z_index orders the feeds and the weather graphs
+# (higher = on top; the graphs default to 1..3, so events are below them).
 [[calendars]]
 name = "work"
 url = "https://example.com/work.ics"
 color = "#89b4fa"
 show_text = true
+opacity = 0.85
+z_index = 0
 
 [position]
 bar = "main"
@@ -80,10 +139,20 @@ struct Feed {
     /// Draw event titles on the bar (tooltips are shown either way).
     #[serde(default = "yes")]
     show_text: bool,
+    /// Fill opacity of the events.
+    #[serde(default = "event_opacity")]
+    opacity: f64,
+    /// Stacking order among the feeds and the weather graphs (higher = on top).
+    #[serde(default)]
+    z_index: i32,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn event_opacity() -> f64 {
+    0.85
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -109,6 +178,7 @@ struct Config {
     display_days_forward: u32,
     display_days_backward: u32,
     calendars: Vec<Feed>,
+    weather: WeatherConfig,
 }
 
 impl Default for Config {
@@ -134,12 +204,15 @@ impl Default for Config {
             display_days_forward: 0,
             display_days_backward: 0,
             calendars: vec![],
+            weather: WeatherConfig::default(),
         }
     }
 }
 
 enum Msg {
     Fetched(usize, Result<String, String>),
+    /// An Open-Meteo forecast.
+    Weather(Result<String, String>),
     Tick,
     /// The return-to-today timeout started at `Calendar::leaves == n` has passed.
     ReturnToToday(u64),
@@ -174,10 +247,30 @@ struct Calendar {
     /// enter or leave happened since.
     leaves: u64,
     last_error: Vec<Option<String>>,
+    /// The shown weather graphs, bottom first; empty without weather.
+    graphs: Vec<Graph>,
+    weather: Option<Series>,
+    /// What the cached forecast must have been fetched with to be used.
+    weather_key: String,
+    weather_error: Option<String>,
+    /// The hovered moment on the timeline (index into `days`, to the minute), while
+    /// there are graphs.
+    weather_hovered: Option<(usize, NaiveDateTime)>,
+}
+
+/// The last forecast, so the graphs show at once on start (and offline).
+#[derive(Serialize, Deserialize)]
+struct CachedWeather {
+    key: String,
+    forecast: String,
 }
 
 fn cache_path(instance: &str, i: usize) -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("days-of-our-lives").join("today").join(format!("{instance}-{i}.ics"))
+}
+
+fn weather_cache_path(instance: &str) -> PathBuf {
+    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("days-of-our-lives").join("today").join(format!("{instance}-weather.json"))
 }
 
 fn fetch(url: &str) -> Result<String, String> {
@@ -223,11 +316,14 @@ impl Calendar {
         }
         for (i, f) in cfg.calendars.iter().enumerate() {
             check_color(&f.color).map_err(|e| anyhow::anyhow!("calendars[{i}].color: {e}"))?;
+            if !(0.0..=1.0).contains(&f.opacity) {
+                bail!("calendars[{i}].opacity: must be between 0 and 1, got {}", f.opacity);
+            }
             if [&f.url, &f.url_file, &f.path].iter().filter(|s| !s.is_empty()).count() != 1 {
                 bail!("calendars[{i}]: set exactly one of url, url_file and path");
             }
         }
-        Ok(())
+        cfg.weather.check()
     }
 
     fn vertical(&self, frame: &Frame) -> bool {
@@ -248,7 +344,7 @@ impl Calendar {
                     if let Some(text) = text {
                         let mut expanded = ics::expand(text, date, &feed.name, &feed.color);
                         for e in &mut expanded {
-                            e.show_text = feed.show_text;
+                            (e.show_text, e.opacity, e.z_index) = (feed.show_text, feed.opacity, feed.z_index);
                         }
                         events.extend(expanded);
                     }
@@ -312,6 +408,29 @@ impl Calendar {
         }
         text
     }
+
+    /// The moment on a day's timeline under the pointer, to the minute.
+    fn moment(&self, frame: &Frame, x: f64, y: f64) -> Option<(usize, NaiveDateTime)> {
+        self.layouts(frame).iter().enumerate().find_map(|(d, l)| {
+            let g = l.geo;
+            let (t, c) = if g.vertical { (y, x) } else { (x, y) };
+            if g.len <= 0.0 || !(g.start..=g.start + g.len).contains(&t) || !(g.cross..=g.cross + g.breadth).contains(&c) {
+                return None;
+            }
+            let minutes = ((t - g.start) / g.len * 1440.0).round() as i64;
+            Some((d, self.days[d].date.and_hms_opt(0, 0, 0)? + chrono::Duration::minutes(minutes)))
+        })
+    }
+
+    /// The weather line of the tooltip at the hovered moment.
+    fn weather_text(&self) -> Option<String> {
+        let (_, t) = self.weather_hovered?;
+        self.weather.as_ref()?.describe(&self.graphs, t)
+    }
+
+    fn plot<'a>(&self, l: &layout::Layout, date: NaiveDate, series: &'a Series) -> weather::Plot<'a> {
+        weather::Plot { geo: l.geo, day: date, band: l.events, zero_at_start: self.cfg.weather.zero_at_start(l.geo.vertical), series }
+    }
 }
 
 impl Plugin for Calendar {
@@ -345,6 +464,34 @@ impl Plugin for Calendar {
             });
         }
         tick::every_minute(tx.clone(), || Msg::Tick);
+
+        // Weather: the configured coordinates or the system's.
+        let (mut graphs, mut weather, mut weather_key) = (vec![], None, String::new());
+        if cfg.weather.enabled {
+            let w = &cfg.weather;
+            let place = match (w.latitude, w.longitude) {
+                (Some(lat), Some(lon)) => Ok((lat, lon)),
+                _ => weather::system_location().map_err(|e| format!("{e}; set weather.latitude and weather.longitude")),
+            };
+            match place {
+                Ok((lat, lon)) => {
+                    let url = w.url(lat, lon);
+                    graphs = w.graphs();
+                    weather_key = url.clone();
+                    let cached = std::fs::read_to_string(weather_cache_path(&frame.instance)).ok().and_then(|t| serde_json::from_str::<CachedWeather>(&t).ok());
+                    weather = cached.filter(|c| c.key == weather_key).and_then(|c| Series::parse(&c.forecast).ok());
+                    let (tx, refresh) = (tx.clone(), Duration::from_secs(w.refresh_minutes * 60));
+                    std::thread::spawn(move || loop {
+                        if !tx.send(Msg::Weather(fetch(&url).map_err(|e| format!("{e} ({url})")))) {
+                            return;
+                        }
+                        std::thread::sleep(refresh);
+                    });
+                }
+                Err(e) => log::warn!("weather: no location: {e}"),
+            }
+        }
+
         let now = Local::now().naive_local();
         let mut cal = Calendar {
             last_error: vec![None; feeds.len()],
@@ -356,6 +503,11 @@ impl Plugin for Calendar {
             hovered: None,
             date_hovered: None,
             leaves: 0,
+            graphs,
+            weather,
+            weather_key,
+            weather_error: None,
+            weather_hovered: None,
             cfg,
         };
         cal.reexpand();
@@ -391,6 +543,27 @@ impl Plugin for Calendar {
                 }
                 return false;
             }
+            Msg::Weather(result) => {
+                match result.and_then(|json| Series::parse(&json).map(|s| (json, s))) {
+                    Ok((json, series)) => {
+                        self.weather_error = None;
+                        if self.weather.as_ref() == Some(&series) {
+                            return false;
+                        }
+                        let path = weather_cache_path(&frame.instance);
+                        let cached = serde_json::to_string(&CachedWeather { key: self.weather_key.clone(), forecast: json }).unwrap_or_default();
+                        let _ = std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(&path, cached));
+                        self.weather = Some(series);
+                    }
+                    Err(e) => {
+                        if self.weather_error.as_ref() != Some(&e) {
+                            log::warn!("weather: fetch failed: {e}");
+                            self.weather_error = Some(e);
+                        }
+                        return false;
+                    }
+                }
+            }
         }
         true
     }
@@ -398,11 +571,15 @@ impl Plugin for Calendar {
     fn mouse(&mut self, ev: &Mouse, frame: &Frame, out: &mut Out) -> bool {
         let hovered = ev.pointer().and_then(|p| p.target("ev-")).and_then(|n| n.parse::<usize>().ok()).filter(|&n| self.locate(n).is_some());
         let date_hovered = ev.pointer().and_then(|p| p.target("date-")).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n < self.days.len());
+        let weather_hovered = match ev.pointer() {
+            Some(p) if p.inside && self.weather.is_some() && !self.graphs.is_empty() => self.moment(frame, p.x, p.y),
+            _ => None,
+        };
         match ev {
             Mouse::Leave => {
                 // Any later mouseleave (or enter) makes this one's timer stale.
                 self.leaves += 1;
-                let mut redraw = self.hovered.take().is_some();
+                let mut redraw = self.hovered.take().is_some() | self.weather_hovered.take().is_some();
                 self.date_hovered = None;
                 if self.cfg.return_to_current_day && self.day != self.today() {
                     match (self.cfg.return_to_current_day_timeout_s, &self.tx) {
@@ -423,7 +600,7 @@ impl Plugin for Calendar {
                 let Some(day) = self.day.checked_add_signed(chrono::Duration::days(step)) else { return false };
                 self.show(day);
                 // The bar re-hit-tests the new frame and sends a mousemove, which brings the tooltip back.
-                self.date_hovered = None;
+                (self.date_hovered, self.weather_hovered) = (None, None);
                 out.hide_tooltip();
                 return true;
             }
@@ -431,15 +608,23 @@ impl Plugin for Calendar {
             Mouse::Move(_) => {}
             _ => return false,
         }
-        if (hovered, date_hovered) == (self.hovered, self.date_hovered) {
+        if (hovered, date_hovered, weather_hovered) == (self.hovered, self.date_hovered, self.weather_hovered) {
             return false;
         }
-        (self.hovered, self.date_hovered) = (hovered, date_hovered);
+        (self.hovered, self.date_hovered, self.weather_hovered) = (hovered, date_hovered, weather_hovered);
         if self.cfg.tooltip {
-            match (hovered.and_then(|n| self.locate(n)), date_hovered) {
-                (Some((d, i)), _) => out.tooltip(self.tooltip_text(&self.days[d].events[i]), Some(self.layouts(frame)[d].rects[i])),
-                (None, Some(d)) => out.tooltip(self.days[d].date.format("%A %-d %B %Y").to_string(), self.layouts(frame)[d].date.as_ref().map(|b| b.rect)),
-                (None, None) => out.hide_tooltip(),
+            let weather = self.weather_text();
+            match (hovered.and_then(|n| self.locate(n)), date_hovered, weather) {
+                (Some((d, i)), _, weather) => {
+                    let text = self.tooltip_text(&self.days[d].events[i]);
+                    let text = weather.map_or(text.clone(), |w| format!("{text}\n{w}"));
+                    out.tooltip(text, Some(self.layouts(frame)[d].rects[i]))
+                }
+                (None, Some(d), _) => out.tooltip(self.days[d].date.format("%A %-d %B %Y").to_string(), self.layouts(frame)[d].date.as_ref().map(|b| b.rect)),
+                // No anchor: GTK hides a tooltip once the pointer leaves its anchor, so
+                // the whole slot is the area and the tooltip appears at the cursor.
+                (None, None, Some(w)) => out.tooltip(w, None),
+                (None, None, None) => out.hide_tooltip(),
             }
         }
         true
@@ -482,26 +667,41 @@ impl Plugin for Calendar {
                 }
             }
 
-            // Events.
-            for (i, (e, r)) in day.events.iter().zip(&l.rects).enumerate() {
-                if r.w <= 0.0 || r.h <= 0.0 {
+            // Events (per feed) and weather graphs, bottom (lowest z_index) first; at the
+            // same z_index, events go below graphs.
+            let plot = self.weather.as_ref().map(|series| self.plot(&l, date, series));
+            if let Some(p) = &plot {
+                p.clip(&mut s, k);
+            }
+            let mut layers: Vec<(i32, Option<&Graph>)> = day.events.iter().map(|e| (e.z_index, None)).collect();
+            layers.extend(plot.as_ref().map_or(&[][..], |_| &self.graphs[..]).iter().map(|g| (g.z_index, Some(g))));
+            layers.sort_by_key(|(z, g)| (*z, g.is_some()));
+            layers.dedup();
+            for (z, graph) in layers {
+                if let (Some(g), Some(p)) = (graph, &plot) {
+                    p.draw(&mut s, k, g);
                     continue;
                 }
-                let i = first_id + i;
-                let outline = if self.hovered == Some(i) {
-                    let c = if self.cfg.hover_outline.is_empty() { &text_color } else { &self.cfg.hover_outline };
-                    format!(r#" stroke="{c}" stroke-width="1.5""#)
-                } else {
-                    String::new()
-                };
-                s.rect(r.x, r.y, r.w, r.h, &format!(r#"id="ev-{i}" rx="2" fill="{}" fill-opacity="0.85"{outline}"#, e.color));
-                let size = font.min(r.h * 0.8);
-                if e.show_text && !e.all_day && r.w >= 14.0 && r.h >= 7.0 {
-                    // A nested <svg> clips the title to its event.
-                    s.raw(&format!(
-                        r#"<svg x="{}" y="{}" width="{}" height="{}"><text x="2" y="{}" font-size="{}" font-family="{family}" fill="{}">{}</text></svg>"#,
-                        num(r.x), num(r.y), num(r.w), num(r.h), num((r.h + size) / 2.0 - 1.0), num(size), self.cfg.event_text_color, esc(&e.title)
-                    ));
+                for (i, (e, r)) in day.events.iter().zip(&l.rects).enumerate() {
+                    if e.z_index != z || r.w <= 0.0 || r.h <= 0.0 {
+                        continue;
+                    }
+                    let i = first_id + i;
+                    let outline = if self.hovered == Some(i) {
+                        let c = if self.cfg.hover_outline.is_empty() { &text_color } else { &self.cfg.hover_outline };
+                        format!(r#" stroke="{c}" stroke-width="1.5""#)
+                    } else {
+                        String::new()
+                    };
+                    s.rect(r.x, r.y, r.w, r.h, &format!(r#"id="ev-{i}" rx="2" fill="{}" fill-opacity="{}"{outline}"#, e.color, num(e.opacity)));
+                    let size = font.min(r.h * 0.8);
+                    if e.show_text && !e.all_day && r.w >= 14.0 && r.h >= 7.0 {
+                        // A nested <svg> clips the title to its event.
+                        s.raw(&format!(
+                            r#"<svg x="{}" y="{}" width="{}" height="{}"><text x="2" y="{}" font-size="{}" font-family="{family}" fill="{}">{}</text></svg>"#,
+                            num(r.x), num(r.y), num(r.w), num(r.h), num((r.h + size) / 2.0 - 1.0), num(size), self.cfg.event_text_color, esc(&e.title)
+                        ));
+                    }
                 }
             }
 
@@ -515,6 +715,12 @@ impl Plugin for Calendar {
             if date == today {
                 let line = geo.rect(now_t, now_t, 0.0, geo.breadth);
                 s.line(line.x, line.y, line.x + line.w, line.y + line.h, &format!(r#"stroke="{}" stroke-width="{}""#, self.cfg.now_line_color, num(self.cfg.now_line_width)));
+            }
+            // Dots on the graphs at the hovered moment.
+            if let (Some((d, t)), Some(series)) = (self.weather_hovered, &self.weather) {
+                if d == k {
+                    self.plot(&l, date, series).dots(&mut s, &self.graphs, t, &text_color);
+                }
             }
             first_id += day.events.len();
         }
@@ -560,6 +766,8 @@ mod tests {
             color: "#89b4fa".into(),
             all_day: false,
             show_text: true,
+            opacity: 0.85,
+            z_index: 0,
         };
         Calendar {
             cfg: Config { show_date: false, ..Config::default() },
@@ -572,6 +780,11 @@ mod tests {
             date_hovered: None,
             leaves: 0,
             last_error: vec![],
+            graphs: vec![],
+            weather: None,
+            weather_key: String::new(),
+            weather_error: None,
+            weather_hovered: None,
         }
     }
 
@@ -712,7 +925,7 @@ mod tests {
         let mut ev = |d: usize, title: &str| {
             let date = c.days[d].date;
             let (start, end) = (date.and_hms_opt(18, 0, 0).unwrap(), date.and_hms_opt(19, 0, 0).unwrap());
-            c.days[d].events.push(Event { start, end, title: title.into(), location: "".into(), calendar: "".into(), color: "#a6e3a1".into(), all_day: false, show_text: true });
+            c.days[d].events.push(Event { start, end, title: title.into(), location: "".into(), calendar: "".into(), color: "#a6e3a1".into(), all_day: false, show_text: true, opacity: 0.85, z_index: 0 });
         };
         ev(0, "Gym");
         ev(1, "Dinner");
@@ -749,5 +962,77 @@ mod tests {
         assert!(Calendar::check(&many).unwrap_err().to_string().contains("display_days_backward + display_days_forward"));
         let fast: Config = serde_json::from_value(serde_json::json!({"refresh_seconds": 5})).unwrap();
         assert!(Calendar::check(&fast).unwrap_err().to_string().contains("refresh_seconds"));
+    }
+
+    #[test]
+    fn default_config_is_valid() {
+        let mut table: toml::Table = DEFAULT_CONFIG.parse().unwrap();
+        table.remove("plugin");
+        table.remove("position");
+        let c: Config = table.try_into().unwrap();
+        assert!(Calendar::check(&c).is_ok());
+        assert!(!c.weather.enabled);
+        let graphs = c.weather.graphs();
+        assert_eq!(graphs, WeatherConfig::default().graphs(), "the documented values are the defaults");
+        assert_eq!((graphs[0].kind, graphs[2].kind), (weather::Kind::CloudCover, weather::Kind::Temperature));
+        let bad: Config = serde_json::from_value(serde_json::json!({"weather": {"rain": {"unit": "cm"}}})).unwrap();
+        assert!(Calendar::check(&bad).unwrap_err().to_string().contains("weather.rain.unit"));
+    }
+
+    fn at(x: f64, y: f64, targets: &[&str]) -> Mouse {
+        Mouse::Move(Pointer { x, y, targets: targets.iter().map(|t| t.to_string()).collect(), inside: true, ..Default::default() })
+    }
+
+    #[test]
+    fn weather_graphs_with_dots_and_values_on_hover() {
+        let mut c = cal();
+        let day = c.day;
+        let hourly = |f: fn(u32) -> f64| (0..24).map(|h| (day.and_hms_opt(h, 0, 0).unwrap(), f(h))).collect::<Vec<_>>();
+        c.weather = Some(Series { temperature: hourly(|h| 15.0 + h as f64 / 2.0), rain: hourly(|h| if h == 12 { 2.0 } else { 0.0 }), cloud_cover: hourly(|_| 40.0) });
+        c.graphs = WeatherConfig::default().graphs();
+        let f = frame(480.0, 30.0, "horizontal");
+        let svg = c.render(&f);
+        assert!(svg.contains(r#"clip-path="url(#wx-clip-0)""#) && svg.contains("url(#wx-temp-0)") && !svg.contains("<circle"), "{svg}");
+        assert!(svg.find("wx-clip-0").unwrap() < svg.find(r##"fill="#00000066""##).unwrap(), "graphs under the progress shade");
+
+        // 12:00 is halfway along; off the events: the weather alone, without an anchor.
+        let mut out = Out::default();
+        assert!(c.mouse(&at(240.0, 25.0, &[]), &f, &mut out));
+        let dbg = format!("{out:?}");
+        assert!(dbg.contains(r#"Some(Some(("mon 5 12:00 · 21.0 °C · rain 2.0 mm/h · cloud 40%", None)))"#), "{dbg}");
+        assert_eq!(c.render(&f).matches("<circle").count(), 3, "a dot on every graph");
+        assert!(!c.mouse(&at(240.1, 20.0, &[]), &f, &mut Out::default()), "same minute: nothing to do");
+
+        // On an event: its details, then the weather.
+        let mut out = Out::default();
+        assert!(c.mouse(&at(250.0, 10.0, &["ev-1"]), &f, &mut out));
+        assert!(format!("{out:?}").contains("Room 1\\nmon 5 12:30 · 21.2 °C"), "{out:?}");
+
+        assert!(c.mouse(&Mouse::Leave, &f, &mut Out::default()));
+        assert!(!c.render(&f).contains("<circle"));
+    }
+
+    #[test]
+    fn feeds_set_event_opacity_and_stack_with_the_weather_graphs() {
+        let mut c = cal();
+        let day = c.day;
+        c.weather = Some(Series { cloud_cover: (0..24).map(|h| (day.and_hms_opt(h, 0, 0).unwrap(), 50.0)).collect(), ..Series::default() });
+        c.graphs = WeatherConfig::default().graphs();
+        let f = frame(480.0, 30.0, "horizontal");
+        let svg = c.render(&f);
+        let (cloud, ev0, ev1) = (svg.find("#9ca3af").unwrap(), svg.find(r#"id="ev-0""#).unwrap(), svg.find(r#"id="ev-1""#).unwrap());
+        assert!(ev0 < cloud && ev1 < cloud, "by default events are below the graphs: {svg}");
+
+        // Lunch's feed on top of the cloud cover (z 1), more see-through.
+        (c.days[0].events[1].z_index, c.days[0].events[1].opacity) = (5, 0.4);
+        let svg = c.render(&f);
+        let (cloud, ev0, ev1) = (svg.find("#9ca3af").unwrap(), svg.find(r#"id="ev-0""#).unwrap(), svg.find(r#"id="ev-1""#).unwrap());
+        assert!(ev0 < cloud && cloud < ev1, "{svg}");
+        assert!(svg.contains(r##"id="ev-1" rx="2" fill="#89b4fa" fill-opacity="0.4""##) && svg.contains(r##"id="ev-0" rx="2" fill="#89b4fa" fill-opacity="0.85""##));
+
+        let feed: Feed = serde_json::from_value(serde_json::json!({"path": "a.ics", "color": "#fff"})).unwrap();
+        assert_eq!((feed.opacity, feed.z_index), (0.85, 0));
+        let bad: Config = serde_json::from_value(serde_json::json!({"calendars": [{"path": "a.ics", "color": "#fff", "opacity": 1.5}]})).unwrap();
+        assert!(Calendar::check(&bad).unwrap_err().to_string().contains("calendars[0].opacity"));
     }
 }

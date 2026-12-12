@@ -29,6 +29,17 @@ impl Geo {
         self.start + minutes.clamp(0.0, 1440.0) / 1440.0 * self.len
     }
 
+    /// Like `t`, but not clamped to the day (graphs run on past midnight, clipped).
+    pub fn t_unclamped(&self, minutes: f64) -> f64 {
+        self.start + minutes / 1440.0 * self.len
+    }
+
+    /// The point at `t` along the time axis and `c` across it (relative to the day's band).
+    pub fn point(&self, t: f64, c: f64) -> (f64, f64) {
+        let r = self.rect(t, t, c, c);
+        (r.x, r.y)
+    }
+
     /// `c0`, `c1` are relative to the day's band.
     pub fn rect(&self, t0: f64, t1: f64, c0: f64, c1: f64) -> Rect {
         let (c0, c1) = (self.cross + c0, self.cross + c1);
@@ -40,6 +51,11 @@ impl Geo {
 pub fn minutes(dt: NaiveDateTime, day: NaiveDate) -> f64 {
     let start = day.and_hms_opt(0, 0, 0).unwrap();
     ((dt - start).num_seconds() as f64 / 60.0).clamp(0.0, 1440.0)
+}
+
+/// Minutes since the start of `day`, negative before it and past 1440 after it.
+pub fn minutes_unclamped(dt: NaiveDateTime, day: NaiveDate) -> f64 {
+    (dt - day.and_hms_opt(0, 0, 0).unwrap()).num_seconds() as f64 / 60.0
 }
 
 /// Greedy lanes for spans sorted by start: each goes into the first lane that is free.
