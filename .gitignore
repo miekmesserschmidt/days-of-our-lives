@@ -3,3 +3,6 @@ result
 result-*
 __pycache__/
 *.pyc
+
+# Local test configs (copies of real ones, may hold secret feed URLs).
+/examples/local/
