@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Fixed
+
+- Hyprland clients that are not on a workspace yet (e.g. while mapping) no longer
+  fail to parse; their workspace `id` defaults to 0.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
@@ -119,7 +126,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.3.0...v0.4.0

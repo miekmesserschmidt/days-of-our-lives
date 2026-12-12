@@ -87,10 +87,11 @@ fn watch_once<M>(names: &[&str], tx: &crate::Tx<M>, msg: &impl Fn() -> M) -> Res
     }
 }
 
+/// Hyprland omits `id` for clients that are not on a workspace yet (e.g. while mapping).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
 pub struct WorkspaceRef {
     pub id: i64,
-    #[serde(default)]
     pub name: String,
 }
 
@@ -165,6 +166,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!((c.at, c.workspace.id, c.focus_history_id), ([5.0, 6.0], 2, 3));
+        let c: Client = serde_json::from_str(r#"{"address":"0x2","workspace":{"name":""}}"#).unwrap();
+        assert_eq!(c.workspace.id, 0);
     }
 
     #[test]
