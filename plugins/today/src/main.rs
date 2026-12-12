@@ -57,8 +57,8 @@ display_days_backward = 0
 # from 7 days back to 7 days ahead. Hover the timeline for the weather at that moment.
 [weather]
 enabled = false
-# Decimal degrees; leave both out for the system's location (the coordinates of its
-# time zone, e.g. Africa/Johannesburg).
+# Decimal degrees; leave both out for the location of the public IP address (from
+# ipwho.is), or, without one, that of the system's time zone (e.g. Africa/Johannesburg).
 #   latitude = -25.7449
 #   longitude = 28.1878
 # How often to fetch the forecast, in minutes (at least 5).
@@ -465,31 +465,38 @@ impl Plugin for Calendar {
         }
         tick::every_minute(tx.clone(), || Msg::Tick);
 
-        // Weather: the configured coordinates or the system's.
+        // Weather: the configured coordinates, else the IP address's place, else the
+        // system time zone's. Looked up in the thread, so start-up does not wait.
         let (mut graphs, mut weather, mut weather_key) = (vec![], None, String::new());
         if cfg.weather.enabled {
-            let w = &cfg.weather;
-            let place = match (w.latitude, w.longitude) {
-                (Some(lat), Some(lon)) => Ok((lat, lon)),
-                _ => weather::system_location().map_err(|e| format!("{e}; set weather.latitude and weather.longitude")),
-            };
-            match place {
-                Ok((lat, lon)) => {
-                    let url = w.url(lat, lon);
-                    graphs = w.graphs();
-                    weather_key = url.clone();
-                    let cached = std::fs::read_to_string(weather_cache_path(&frame.instance)).ok().and_then(|t| serde_json::from_str::<CachedWeather>(&t).ok());
-                    weather = cached.filter(|c| c.key == weather_key).and_then(|c| Series::parse(&c.forecast).ok());
-                    let (tx, refresh) = (tx.clone(), Duration::from_secs(w.refresh_minutes * 60));
-                    std::thread::spawn(move || loop {
-                        if !tx.send(Msg::Weather(fetch(&url).map_err(|e| format!("{e} ({url})")))) {
-                            return;
+            let w = cfg.weather.clone();
+            graphs = w.graphs();
+            weather_key = format!("{:?}|{:?}|{}", w.latitude, w.longitude, w.url(0.0, 0.0));
+            let cached = std::fs::read_to_string(weather_cache_path(&frame.instance)).ok().and_then(|t| serde_json::from_str::<CachedWeather>(&t).ok());
+            weather = cached.filter(|c| c.key == weather_key).and_then(|c| Series::parse(&c.forecast).ok());
+            let (tx, refresh) = (tx.clone(), Duration::from_secs(w.refresh_minutes * 60));
+            std::thread::spawn(move || {
+                let mut ip_place = None;
+                loop {
+                    let place = match (w.latitude, w.longitude) {
+                        (Some(lat), Some(lon)) => Ok((lat, lon)),
+                        _ => {
+                            if ip_place.is_none() {
+                                ip_place = weather::ip_location().map_err(|e| log::warn!("weather: no location from the IP address: {e}")).ok();
+                            }
+                            ip_place.map_or_else(|| weather::system_location().map_err(|e| format!("no location: {e}; set weather.latitude and weather.longitude")), Ok)
                         }
-                        std::thread::sleep(refresh);
+                    };
+                    let result = place.and_then(|(lat, lon)| {
+                        let url = w.url(lat, lon);
+                        fetch(&url).map_err(|e| format!("{e} ({url})"))
                     });
+                    if !tx.send(Msg::Weather(result)) {
+                        return;
+                    }
+                    std::thread::sleep(refresh);
                 }
-                Err(e) => log::warn!("weather: no location: {e}"),
-            }
+            });
         }
 
         let now = Local::now().naive_local();

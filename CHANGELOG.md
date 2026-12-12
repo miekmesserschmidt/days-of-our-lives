@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-12
+
+### Changed
+
+- **today**: without `latitude`/`longitude` the weather is for the location of the
+  public IP address (looked up at ipwho.is, retried on every refresh until it
+  succeeds), falling back to the system's time zone. The lookup runs in the
+  background, so start-up no longer waits for it; cached forecasts still show at once.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added
@@ -146,7 +155,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.5.0...v0.6.0

@@ -241,8 +241,8 @@ url = "https://example.com/work.ics"           # https://, webcal:// or file://
 
 [weather]                          # weather graphs over the events
 enabled = false
-# latitude = -25.7449              # both left out = the system's location (that of
-# longitude = 28.1878              # its time zone, e.g. Africa/Johannesburg)
+# latitude = -25.7449              # both left out = the IP address's location (ipwho.is),
+# longitude = 28.1878              # else that of the system's time zone
 refresh_minutes = 30               # fetch the forecast this often (at least 5)
 zero_horizontal = "bottom"         # the graphs' zero side on a horizontal timeline: top | bottom
 zero_vertical = "left"             # … and on a vertical one: left | right
@@ -285,7 +285,9 @@ are never logged.
 
 Weather: the forecast is fetched with `past_days = 7` and `forecast_days = 8` (today
 and 7 more), so the graphs are there while you scroll a week either way. Without
-`latitude` / `longitude` the place is that of the system's time zone (from `$TZ`,
+`latitude` / `longitude` the place is that of the public IP address (looked up at
+ipwho.is, again on every refresh until it succeeds); if that fails, that of the
+system's time zone (from `$TZ`,
 `/etc/localtime`, `/etc/timezone` or `timedatectl`, looked up in the tz database's
 `zone1970.tab`) — accurate to a region, which is good enough for the weather; set the
 coordinates for your exact place. Each graph spans its day band from `min` at the

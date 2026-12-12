@@ -1,6 +1,7 @@
 //! Weather graphs over the timeline: the hourly temperature, rain and cloud cover from
-//! Open-Meteo, 7 days back to 7 days ahead. The place is given as coordinates or is the
-//! system's: the coordinates of its time zone in the tz database (`zone1970.tab`).
+//! Open-Meteo, 7 days back to 7 days ahead. The place is given as coordinates, or is
+//! that of the public IP address (ipwho.is), or else the coordinates of the system's
+//! time zone in the tz database (`zone1970.tab`).
 //! Every graph runs from its zero on one side of a day's band to its maximum on the
 //! other; rain and cloud cover are filled below the line, the temperature is a line
 //! coloured by temperature.
@@ -21,7 +22,7 @@ pub const FORECAST_DAYS: u32 = 8;
 #[serde(deny_unknown_fields, default)]
 pub struct WeatherConfig {
     pub enabled: bool,
-    /// Both unset = the system's location.
+    /// Both unset = the IP address's location, else the system time zone's.
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
     pub refresh_minutes: u64,
@@ -466,6 +467,30 @@ impl Plot<'_> {
     }
 }
 
+pub const IP_LOCATION_URL: &str = "https://ipwho.is/";
+
+/// The coordinates of the public IP address's place, from ipwho.is.
+pub fn ip_location() -> Result<(f64, f64), String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(10))).build().into();
+    let json = agent.get(IP_LOCATION_URL).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    parse_ip_location(&json)
+}
+
+fn parse_ip_location(json: &str) -> Result<(f64, f64), String> {
+    #[derive(Deserialize)]
+    struct R {
+        success: bool,
+        message: Option<String>,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+    }
+    let r: R = serde_json::from_str(json).map_err(|e| format!("unexpected answer: {e}"))?;
+    match (r.success, r.latitude, r.longitude) {
+        (true, Some(lat), Some(lon)) => Ok((lat, lon)),
+        _ => Err(r.message.unwrap_or_else(|| "no coordinates".into())),
+    }
+}
+
 /// The coordinates of the system's time zone (e.g. Africa/Johannesburg → -26.25,
 /// 28), from the tz database.
 pub fn system_location() -> Result<(f64, f64), String> {
@@ -620,6 +645,12 @@ mod tests {
 
         let top = plot(&s, true).finish();
         assert!(top.contains(r##"<path d="M600 20 L660 15 L720 10 L720 0 L600 0 Z" fill="#9ca3af"/>"##), "zero at the top: {top}");
+    }
+
+    #[test]
+    fn reads_ip_location() {
+        assert_eq!(parse_ip_location(r#"{"success":true,"latitude":-26.2,"longitude":28.04}"#), Ok((-26.2, 28.04)));
+        assert_eq!(parse_ip_location(r#"{"success":false,"message":"Reserved range"}"#), Err("Reserved range".into()));
     }
 
     #[test]
