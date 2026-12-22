@@ -1,14 +1,13 @@
 //! Weather graphs over the timeline: the hourly temperature, rain and cloud cover from
-//! Open-Meteo, 7 days back to 7 days ahead. The place is given as coordinates, or is
-//! that of the public IP address (ipwho.is), or else the coordinates of the system's
-//! time zone in the tz database (`zone1970.tab`).
+//! Open-Meteo, 7 days back to 7 days ahead, for the instance's location profile
+//! (`dool_plugin_sdk::place`).
 //! Every graph runs from its zero on one side of a day's band to its maximum on the
 //! other; rain and cloud cover are filled below the line, the temperature is a line
 //! coloured by temperature.
 
 use crate::layout::{minutes_unclamped, Geo};
 use anyhow::{bail, Result};
-use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime};
 use dool_plugin_sdk::svg::{check_color, num, Svg};
 use serde::Deserialize;
 use std::fmt::Write;
@@ -22,9 +21,6 @@ pub const FORECAST_DAYS: u32 = 8;
 #[serde(deny_unknown_fields, default)]
 pub struct WeatherConfig {
     pub enabled: bool,
-    /// Both unset = the IP address's location, else the system time zone's.
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
     pub refresh_minutes: u64,
     /// Where the graphs' zero is: top | bottom on a horizontal timeline, left | right
     /// on a vertical one.
@@ -39,8 +35,6 @@ impl Default for WeatherConfig {
     fn default() -> Self {
         WeatherConfig {
             enabled: false,
-            latitude: None,
-            longitude: None,
             refresh_minutes: 30,
             zero_horizontal: "bottom".into(),
             zero_vertical: "left".into(),
@@ -151,18 +145,6 @@ impl WeatherConfig {
 
     /// Validate, with error messages that name the key.
     pub fn check(&self) -> Result<()> {
-        match (self.latitude, self.longitude) {
-            (None, None) => {}
-            (Some(lat), Some(lon)) => {
-                if !(-90.0..=90.0).contains(&lat) {
-                    bail!("weather.latitude: must be between -90 and 90, got {lat}");
-                }
-                if !(-180.0..=180.0).contains(&lon) {
-                    bail!("weather.longitude: must be between -180 and 180, got {lon}");
-                }
-            }
-            _ => bail!("weather: set both latitude and longitude, or neither (= the system's location)"),
-        }
         if self.refresh_minutes < 5 {
             bail!("weather.refresh_minutes: must be at least 5, got {}", self.refresh_minutes);
         }
@@ -235,7 +217,7 @@ impl Series {
     /// An Open-Meteo response with `timeformat=unixtime`.
     pub fn parse(json: &str) -> Result<Series, String> {
         let r: Response = serde_json::from_str(json).map_err(|e| format!("unexpected forecast: {e}"))?;
-        let times: Vec<Option<NaiveDateTime>> = r.hourly.time.iter().map(|&t| DateTime::from_timestamp(t, 0).map(|t| t.with_timezone(&Local).naive_local())).collect();
+        let times: Vec<Option<NaiveDateTime>> = r.hourly.time.iter().map(|&t| DateTime::from_timestamp(t, 0).map(crate::zone::local)).collect();
         let series = |values: &[Option<f64>], shift: Duration| {
             let mut v: Vec<(NaiveDateTime, f64)> = times.iter().zip(values).filter_map(|(t, v)| Some((t.as_ref()?.checked_add_signed(shift)?, (*v)?))).collect();
             v.sort_by_key(|(t, _)| *t);
@@ -467,84 +449,6 @@ impl Plot<'_> {
     }
 }
 
-pub const IP_LOCATION_URL: &str = "https://ipwho.is/";
-
-/// The coordinates of the public IP address's place, from ipwho.is.
-pub fn ip_location() -> Result<(f64, f64), String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(10))).build().into();
-    let json = agent.get(IP_LOCATION_URL).call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
-    parse_ip_location(&json)
-}
-
-fn parse_ip_location(json: &str) -> Result<(f64, f64), String> {
-    #[derive(Deserialize)]
-    struct R {
-        success: bool,
-        message: Option<String>,
-        latitude: Option<f64>,
-        longitude: Option<f64>,
-    }
-    let r: R = serde_json::from_str(json).map_err(|e| format!("unexpected answer: {e}"))?;
-    match (r.success, r.latitude, r.longitude) {
-        (true, Some(lat), Some(lon)) => Ok((lat, lon)),
-        _ => Err(r.message.unwrap_or_else(|| "no coordinates".into())),
-    }
-}
-
-/// The coordinates of the system's time zone (e.g. Africa/Johannesburg → -26.25,
-/// 28), from the tz database.
-pub fn system_location() -> Result<(f64, f64), String> {
-    let zone = system_zone().ok_or("could not tell the system's time zone")?;
-    let dirs = std::env::var("TZDIR").into_iter().chain(["/usr/share/zoneinfo", "/etc/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo"].map(String::from));
-    for dir in dirs {
-        for tab in ["zone1970.tab", "zone.tab"] {
-            if let Some(c) = std::fs::read_to_string(format!("{dir}/{tab}")).ok().and_then(|text| zone_coordinates(&text, &zone)) {
-                return Ok(c);
-            }
-        }
-    }
-    Err(format!("time zone {zone} is not in the tz database's zone1970.tab"))
-}
-
-/// The IANA name of the system's time zone: `$TZ`, the target of /etc/localtime,
-/// /etc/timezone or systemd's `timedatectl`.
-fn system_zone() -> Option<String> {
-    fn name(path: &str) -> Option<String> {
-        let rest = path.rsplit_once("zoneinfo/").map_or(path, |(_, rest)| rest);
-        let rest = rest.strip_prefix("posix/").or_else(|| rest.strip_prefix("right/")).unwrap_or(rest);
-        (rest.contains('/') && !rest.starts_with('/')).then(|| rest.to_owned())
-    }
-    let tz = std::env::var("TZ").ok().map(|tz| tz.trim_start_matches(':').to_owned());
-    let localtime = || std::fs::read_link("/etc/localtime").ok().map(|p| p.to_string_lossy().into_owned());
-    let timezone = || std::fs::read_to_string("/etc/timezone").ok().map(|s| s.trim().to_owned());
-    let timedatectl = || {
-        let out = std::process::Command::new("timedatectl").args(["show", "--property=Timezone", "--value"]).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    tz.and_then(|s| name(&s)).or_else(|| localtime().and_then(|s| name(&s))).or_else(|| timezone().and_then(|s| name(&s))).or_else(|| timedatectl().and_then(|s| name(&s)))
-}
-
-/// The coordinates of `zone` in a `zone1970.tab` / `zone.tab` (ISO 6709: ±DDMM±DDDMM
-/// or ±DDMMSS±DDDMMSS).
-fn zone_coordinates(tab: &str, zone: &str) -> Option<(f64, f64)> {
-    let coords = tab.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect::<Vec<_>>()).find(|f| f.get(2) == Some(&zone))?[1];
-    let split = coords[1..].find(['+', '-'])? + 1;
-    fn angle(s: &str, deg: usize) -> Option<f64> {
-        let sign = match s.as_bytes().first()? {
-            b'+' => 1.0,
-            b'-' => -1.0,
-            _ => return None,
-        };
-        let d = &s[1..];
-        if !(d.len() == deg + 2 || d.len() == deg + 4) || !d.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let part = |r: std::ops::Range<usize>| d.get(r).map_or(0.0, |p| p.parse::<f64>().unwrap_or(0.0));
-        Some(sign * (part(0..deg) + part(deg..deg + 2) / 60.0 + part(deg + 2..deg + 4) / 3600.0))
-    }
-    Some((angle(&coords[..split], 2)?, angle(&coords[split..], 3)?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,7 +475,7 @@ mod tests {
     #[test]
     fn config_errors_name_the_key() {
         let err = |j| cfg(j).check().unwrap_err().to_string();
-        assert!(err(serde_json::json!({"latitude": 1.0})).contains("both latitude and longitude"));
+        assert!(serde_json::from_value::<WeatherConfig>(serde_json::json!({"latitude": 1.0})).is_err(), "coordinates are in the location profile now");
         assert!(err(serde_json::json!({"temperature": {"unit": "kelvin"}})).contains("weather.temperature.unit"));
         assert!(err(serde_json::json!({"rain": {"color": ""}})).contains("weather.rain.color"));
         assert!(err(serde_json::json!({"cloud_cover": {"opacity": 2.0}})).contains("weather.cloud_cover.opacity"));
@@ -584,7 +488,7 @@ mod tests {
     fn parses_unixtime_hours_into_local_time_with_rain_mid_hour() {
         let json = r#"{"hourly":{"time":[1767571200,1767574800,1767578400],"temperature_2m":[20.5,null,22.0],"precipitation":[0.0,1.2,0.4],"cloud_cover":[10,50,90]}}"#;
         let s = Series::parse(json).unwrap();
-        let local = |secs| DateTime::from_timestamp(secs, 0).unwrap().with_timezone(&Local).naive_local();
+        let local = |secs| crate::zone::local(DateTime::from_timestamp(secs, 0).unwrap());
         assert_eq!(s.temperature, vec![(local(1767571200), 20.5), (local(1767578400), 22.0)], "nulls are skipped");
         assert_eq!(s.rain[1], (local(1767574800) - Duration::minutes(30), 1.2));
         assert_eq!(s.at(Kind::CloudCover, local(1767571200) + Duration::minutes(30)), Some(30.0));
@@ -647,18 +551,4 @@ mod tests {
         assert!(top.contains(r##"<path d="M600 20 L660 15 L720 10 L720 0 L600 0 Z" fill="#9ca3af"/>"##), "zero at the top: {top}");
     }
 
-    #[test]
-    fn reads_ip_location() {
-        assert_eq!(parse_ip_location(r#"{"success":true,"latitude":-26.2,"longitude":28.04}"#), Ok((-26.2, 28.04)));
-        assert_eq!(parse_ip_location(r#"{"success":false,"message":"Reserved range"}"#), Err("Reserved range".into()));
-    }
-
-    #[test]
-    fn reads_iso_6709_coordinates_from_zone_tab() {
-        let tab = "# comment\nZA,LS,SZ\t-2615+02800\tAfrica/Johannesburg\nUS\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n";
-        assert_eq!(zone_coordinates(tab, "Africa/Johannesburg"), Some((-26.25, 28.0)));
-        let (lat, lon) = zone_coordinates(tab, "America/New_York").unwrap();
-        assert!((lat - 40.7142).abs() < 1e-3 && (lon + 74.0064).abs() < 1e-3, "{lat} {lon}");
-        assert_eq!(zone_coordinates(tab, "Europe/Nowhere"), None);
-    }
 }

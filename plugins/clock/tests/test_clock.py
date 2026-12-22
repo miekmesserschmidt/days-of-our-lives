@@ -8,20 +8,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CLOCK = os.path.join(HERE, "..", "clock.py")
 sys.path.insert(0, os.path.join(HERE, ".."))
 import clock  # noqa: E402
+import pytest  # noqa: E402
 
 
-def frame(config_dir="/tmp"):
-    return {"config_dir": config_dir, "style": {}, "width": 32, "height": 32}
+@pytest.fixture(autouse=True)
+def no_ip_lookup(monkeypatch):
+    monkeypatch.setattr(clock, "watch_ip_timezone", lambda post: None)
 
 
-def make(config, config_dir="/tmp"):
+def frame(config_dir="/tmp", location=None):
+    return {"config_dir": config_dir, "style": {}, "width": 32, "height": 32, "location": location or {}}
+
+
+def make(config, config_dir="/tmp", location=None):
     posted = []
-    c = clock.Clock(config, frame(config_dir), posted.append)
+    c = clock.Clock(config, frame(config_dir, location), posted.append)
     return c
 
 
 def test_hands_rotate_for_the_time():
-    c = make({"timezone": "UTC"})
+    c = make({}, location={"timezone": "UTC"})
     c.now = datetime(2026, 1, 1, 3, 0, 0)
     svg = c.render(frame())
     assert svg.startswith("<svg") and "viewBox" in svg
@@ -55,7 +61,7 @@ def test_protocol_end_to_end():
     init = {
         "type": "init", "protocol": 1, "instance": "clock", "bar": "main", "output": "", "edge": "top",
         "orientation": "horizontal", "width": 32, "height": 32, "scale": 1, "style": {},
-        "config": {"timezone": "UTC"}, "config_dir": "/tmp",
+        "config": {}, "config_dir": "/tmp", "location": {"profile": "utc", "timezone": "UTC"},
     }
     out = subprocess.run(
         [sys.executable, CLOCK],
@@ -65,3 +71,23 @@ def test_protocol_end_to_end():
     msgs = [json.loads(l) for l in out]
     assert msgs[0]["type"] == "svg" and "hour-hand" in msgs[0]["svg"]
     assert any(m["type"] == "tooltip" and m["text"] for m in msgs)
+
+
+def test_ip_timezone_is_used_without_a_setting(monkeypatch):
+    started = []
+    monkeypatch.setattr(clock, "watch_ip_timezone", started.append)
+    c = make({})
+    assert started and c.tz is None, "system time until the IP zone is known"
+    zone = clock.parse_ip_timezone('{"success": true, "timezone": {"id": "Asia/Tokyo"}}')
+    c.update(("timezone", zone), frame())
+    assert c.now.utcoffset().total_seconds() == 9 * 3600
+    assert make({}, location={"timezone": "UTC"}).tz is not None and len(started) == 1, "a zone in the profile skips the lookup"
+    with pytest.raises(ValueError, match="location profile"):
+        make({"timezone": "UTC"})
+
+
+def test_ip_timezone_errors():
+    with pytest.raises(ValueError, match="Reserved range"):
+        clock.parse_ip_timezone('{"success": false, "message": "Reserved range"}')
+    with pytest.raises(ValueError):
+        clock.parse_ip_timezone('{"success": true}')

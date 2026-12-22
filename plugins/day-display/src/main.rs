@@ -5,7 +5,8 @@
 mod template;
 
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, FixedOffset, Local, Utc};
+use chrono::{DateTime, FixedOffset};
+use dool_plugin_sdk::place::{self, Zone};
 use dool_plugin_sdk::{tick, Frame, Mouse, Out, Plugin, Tx};
 use serde::Deserialize;
 use std::time::Duration;
@@ -30,8 +31,10 @@ const DEFAULT_CONFIG: &str = r##"plugin = "day-display"
 template = ""
 # Hover tooltip; "" = none.
 tooltip = "{day} {daynum} {month} {year}"
-# IANA time zone, e.g. "Africa/Johannesburg"; "" = local time.
-timezone = ""
+# The time zone comes from the location profile (locations.toml), chosen with e.g.
+#   location_profile = "home"
+# Without one (or without a timezone in it): the IP address's time zone, else the
+# system's.
 # Redraw interval in milliseconds; 0 = as often as the template needs: every minute,
 # every second with {second}, every 100 ms with {millisecond}.
 interval_ms = 0
@@ -46,32 +49,26 @@ section = "start"
 struct Config {
     template: String,
     tooltip: String,
-    timezone: String,
     interval_ms: u64,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { template: String::new(), tooltip: "{day} {daynum} {month} {year}".into(), timezone: String::new(), interval_ms: 0 }
+        Config { template: String::new(), tooltip: "{day} {daynum} {month} {year}".into(), interval_ms: 0 }
     }
 }
 
 enum Msg {
     Tick,
+    /// The time zone of the IP address's location.
+    Zone(Zone),
 }
 
 struct DayDisplay {
     svg: Template,
     tooltip: Option<Template>,
-    tz: Option<chrono_tz::Tz>,
+    tz: Zone,
     now: DateTime<FixedOffset>,
-}
-
-fn now_in(tz: Option<chrono_tz::Tz>) -> DateTime<FixedOffset> {
-    match tz {
-        Some(tz) => Utc::now().with_timezone(&tz).fixed_offset(),
-        None => Local::now().fixed_offset(),
-    }
 }
 
 /// How often to redraw for a template.
@@ -91,10 +88,8 @@ impl DayDisplay {
         if cfg.interval_ms > 0 && cfg.interval_ms < 10 {
             bail!("interval_ms: must be 0 (auto) or at least 10, got {}", cfg.interval_ms);
         }
-        let tz = match cfg.timezone.as_str() {
-            "" => None,
-            name => Some(name.parse::<chrono_tz::Tz>().map_err(|_| anyhow::anyhow!("timezone: unknown time zone {name:?}"))?),
-        };
+        place::check(&frame.location).map_err(|e| anyhow::anyhow!("location profile {:?}: {e}", frame.location.profile))?;
+        let tz = place::zone(&frame.location).unwrap_or_default();
         let text = if cfg.template.is_empty() {
             DEFAULT_TEMPLATE.to_owned()
         } else {
@@ -106,7 +101,7 @@ impl DayDisplay {
         for unknown in svg.unknown.iter().chain(tooltip.iter().flat_map(|t| &t.unknown)) {
             log::warn!("unknown tag {{{unknown}}} (left as is); known: {}", TAGS.iter().map(|t| t.name).collect::<Vec<_>>().join(", "));
         }
-        Ok(DayDisplay { svg, tooltip, tz, now: now_in(tz) })
+        Ok(DayDisplay { svg, tooltip, tz, now: tz.now() })
     }
 
     fn ctx<'a>(&self, frame: &'a Frame) -> Ctx<'a> {
@@ -122,13 +117,20 @@ impl Plugin for DayDisplay {
 
     fn start(cfg: Config, frame: &Frame, tx: Tx<Msg>) -> Result<Self> {
         let d = DayDisplay::new(&cfg, frame)?;
-        tick::every(interval(&d.svg, cfg.interval_ms), tx, || Msg::Tick);
+        tick::every(interval(&d.svg, cfg.interval_ms), tx.clone(), || Msg::Tick);
+        place::watch_zone(&frame.location, move |tz| {
+            let _ = tx.send(Msg::Zone(tz));
+        });
         Ok(d)
     }
 
-    fn update(&mut self, Msg::Tick: Msg, _: &Frame) -> bool {
+    fn update(&mut self, msg: Msg, _: &Frame) -> bool {
+        if let Msg::Zone(tz) = msg {
+            log::info!("time zone {tz:?} (from the IP address)");
+            self.tz = tz;
+        }
         // The runtime only sends the frame when the picture actually changed.
-        self.now = now_in(self.tz);
+        self.now = self.tz.now();
         true
     }
 
@@ -172,6 +174,7 @@ mod tests {
             scale: 1.0,
             style: Style { color: "#ffffff".into(), font_family: "Inter".into(), font_size: 10.0, font_weight: 400 },
             config_dir: dir.into(),
+            location: Default::default(),
         }
     }
 
@@ -211,7 +214,10 @@ mod tests {
         let f = frame("/tmp");
         let err = |json| DayDisplay::new(&cfg(json), &f).err().unwrap().to_string();
         assert!(err(serde_json::json!({"template": "/nonexistent.svg"})).starts_with("template: /nonexistent.svg"));
-        assert!(err(serde_json::json!({"timezone": "Mars/Base"})).contains("timezone"));
+        let mut mars = frame("/tmp");
+        mars.location.timezone = "Mars/Base".into();
+        assert!(DayDisplay::new(&cfg(serde_json::json!({})), &mars).err().unwrap().to_string().contains("timezone: unknown time zone"));
+        assert!(serde_json::from_value::<Config>(serde_json::json!({"timezone": "UTC"})).is_err(), "timezone is in the location profile now");
         assert!(err(serde_json::json!({"interval_ms": 5})).contains("interval_ms"));
     }
 }

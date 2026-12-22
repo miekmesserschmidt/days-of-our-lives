@@ -346,6 +346,7 @@ mod tests {
             scale: 1.0,
             style: Style { color: "#ffffff".into(), ..Default::default() },
             config_dir: "/tmp".into(),
+            location: Default::default(),
         }
     }
 

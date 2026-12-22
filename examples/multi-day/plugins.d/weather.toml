@@ -1,7 +1,7 @@
 # The weather in Pretoria from Open-Meteo, fetched every 15 minutes: the icon, the
 # current temperature and today's min–max. Hover for a short report.
 plugin = "weather"
-location = "Pretoria"
+location_profile = "perigian_springs"   # from ../locations.toml
 
 [position]
 bar = ["top", "right"]

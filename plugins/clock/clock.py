@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """dool-plugin-clock: an analogue clock rendered by py-analogue-clock."""
 
+import json
 import os
 import re
 import sys
+import threading
+import time
+import urllib.request
 from datetime import datetime
 
 here = os.path.dirname(os.path.realpath(__file__))
@@ -20,8 +24,10 @@ plugin = "clock"
 face = ""
 # "auto" = 1 if the face has a second hand, else 60; or a number of seconds.
 update_interval_seconds = "auto"
-# IANA time zone, e.g. "Africa/Johannesburg"; "" = local time.
-timezone = ""
+# The time zone comes from the location profile (locations.toml), chosen with e.g.
+#   location_profile = "home"
+# Without one (or without a timezone in it): the IP address's time zone, else the
+# system's.
 # strftime format of the hover tooltip; "" = no tooltip.
 tooltip_format = "%A, %d %B %Y"
 
@@ -30,6 +36,41 @@ bar = "main"
 section = "start"
 order = 0
 """
+
+
+IP_TIMEZONE_URL = "https://ipwho.is/?fields=success,message,timezone"
+IP_RETRY_SECONDS = 600
+
+
+def parse_ip_timezone(text):
+    """The IANA zone in an ipwho.is answer; raises ValueError without one."""
+    answer = json.loads(text)
+    zone = (answer.get("timezone") or {}).get("id") if answer.get("success") else None
+    if not zone:
+        raise ValueError(answer.get("message") or "no time zone")
+    from zoneinfo import ZoneInfo
+
+    return ZoneInfo(zone)
+
+
+def ip_timezone():
+    with urllib.request.urlopen(IP_TIMEZONE_URL, timeout=10) as r:
+        return parse_ip_timezone(r.read().decode())
+
+
+def watch_ip_timezone(post):
+    """Post ("timezone", zone) once the IP address's zone is known; retry until then."""
+
+    def loop():
+        while True:
+            try:
+                post(("timezone", ip_timezone()))
+                return
+            except Exception as e:  # offline, blocked, unknown zone: keep the system's
+                dool_plugin.log("warn", f"no time zone from the IP address ({e}); using the system's")
+            time.sleep(IP_RETRY_SECONDS)
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def bundled_face():
@@ -59,14 +100,19 @@ def with_viewbox(svg):
 
 class Clock(dool_plugin.Plugin):
     def __init__(self, config, frame, post):
-        unknown = set(config) - {"face", "update_interval_seconds", "timezone", "tooltip_format"}
+        if "timezone" in config:
+            raise ValueError('timezone: set it in a location profile (locations.toml) and select that with location_profile = "<name>"')
+        unknown = set(config) - {"face", "update_interval_seconds", "tooltip_format"}
         if unknown:
             dool_plugin.log("warn", f"unknown config keys ignored: {sorted(unknown)}")
         self.tz = None
-        if config.get("timezone"):
+        zone = (frame.get("location") or {}).get("timezone")
+        if zone:
             from zoneinfo import ZoneInfo
 
-            self.tz = ZoneInfo(config["timezone"])  # raises on an unknown zone → config error
+            self.tz = ZoneInfo(zone)  # raises on an unknown zone → config error
+        else:
+            watch_ip_timezone(post)
         self.tooltip_format = config.get("tooltip_format", "%A, %d %B %Y")
         self.clock = self.load_face(config.get("face", ""), frame)
         has_seconds = 'id="second-hand"' in self.clock.svg or "id='second-hand'" in self.clock.svg
@@ -92,6 +138,10 @@ class Clock(dool_plugin.Plugin):
         return datetime.now(self.tz)
 
     def update(self, msg, frame):
+        if isinstance(msg, tuple) and msg[0] == "timezone":
+            if self.tz != msg[1]:
+                dool_plugin.log("info", f"time zone {msg[1]} (from the IP address)")
+            self.tz = msg[1]
         self.now = self.read_clock()
         return True
 
@@ -107,6 +157,6 @@ class Clock(dool_plugin.Plugin):
 if __name__ == "__main__":
     dool_plugin.run(
         Clock,
-        {"name": "clock", "description": "analogue clock (py-analogue-clock)", "version": "0.2.0"},
+        {"name": "clock", "description": "analogue clock (py-analogue-clock)", "version": "0.3.0"},
         DEFAULT_CONFIG,
     )

@@ -1,7 +1,7 @@
 //! Bar copies: one layer-shell window per (bar config × matching display), created and
-//! destroyed as displays come and go.
+//! destroyed as displays come and go, and updated when the configuration changes.
 
-use crate::config::{BarConfig, Config, Edge, Layer, Section};
+use crate::config::{BarConfig, Config, Edge, Instance, Layer, Section};
 use crate::slot::{Slot, SlotSpec};
 use gtk4::{gdk, glib, prelude::*};
 use gtk4_layer_shell::LayerShell;
@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 pub struct Bars {
     app: gtk4::Application,
-    config: Config,
-    plugins: BTreeMap<String, PathBuf>,
+    config: RefCell<Config>,
+    plugins: RefCell<BTreeMap<String, PathBuf>>,
     /// Keyed by (bar name, connector); connector is "" for "compositor's choice".
     copies: RefCell<BTreeMap<(String, String), BarCopy>>,
 }
@@ -59,7 +59,7 @@ pub fn wanted(bars: &[BarConfig], connectors: &[String]) -> BTreeSet<(String, St
 
 impl Bars {
     pub fn start(app: &gtk4::Application, config: Config, plugins: BTreeMap<String, PathBuf>) -> Rc<Bars> {
-        let bars = Rc::new(Bars { app: app.clone(), config, plugins, copies: RefCell::default() });
+        let bars = Rc::new(Bars { app: app.clone(), config: RefCell::new(config), plugins: RefCell::new(plugins), copies: RefCell::default() });
         bars.reconcile();
         if let Some(display) = gdk::Display::default() {
             let weak = Rc::downgrade(&bars);
@@ -82,7 +82,8 @@ impl Bars {
     fn reconcile(&self) {
         let monitors = monitors();
         let connectors: Vec<String> = monitors.iter().map(|(c, _)| c.clone()).collect();
-        let wanted = wanted(&self.config.bars, &connectors);
+        let config = self.config.borrow();
+        let wanted = wanted(&config.bars, &connectors);
         let mut copies = self.copies.borrow_mut();
         copies.retain(|key, _| {
             let keep = wanted.contains(key);
@@ -95,11 +96,51 @@ impl Bars {
             if copies.contains_key(&key) {
                 continue;
             }
-            let bar = self.config.bars.iter().find(|b| b.name == key.0).unwrap();
+            let bar = config.bars.iter().find(|b| b.name == key.0).unwrap();
             let monitor = monitors.iter().find(|(c, _)| *c == key.1).map(|(_, m)| m.clone());
             log::info!("creating bar {} on {}", key.0, if key.1.is_empty() { "the default display" } else { &key.1 });
             copies.insert(key.clone(), self.build(bar, &key.1, monitor.as_ref()));
         }
+    }
+
+    /// Switch to a changed configuration. Plugin instances whose settings changed are
+    /// restarted in place; a bar copy is rebuilt (restarting all its plugins) when the
+    /// bar itself or the placement of its instances changed.
+    pub fn reload(&self, config: Config, plugins: BTreeMap<String, PathBuf>) {
+        let old = self.config.replace(config);
+        *self.plugins.borrow_mut() = plugins;
+        {
+            let (config, plugins) = (self.config.borrow(), self.plugins.borrow());
+            let mut copies = self.copies.borrow_mut();
+            let mut rebuild = Vec::new();
+            for (key, copy) in copies.iter_mut() {
+                let Some(bar) = config.bars.iter().find(|b| b.name == key.0) else { continue };
+                if old.bars.iter().find(|b| b.name == key.0) != Some(bar) || layout(&old, &bar.name) != layout(&config, &bar.name) {
+                    rebuild.push(key.clone());
+                    continue;
+                }
+                for slot in copy.slots.iter_mut() {
+                    let spec = slot.spec();
+                    let Some(inst) = config.instances.iter().find(|i| i.name == spec.instance.name) else { continue };
+                    let plugin_path = plugins.get(&inst.plugin).cloned();
+                    if *inst == spec.instance && plugin_path == spec.plugin_path {
+                        continue;
+                    }
+                    log::info!("restarting {} on bar {}: its settings changed", inst.name, key.0);
+                    let new = Slot::new(SlotSpec { instance: inst.clone(), plugin_path, bar: bar.clone(), output: key.1.clone() });
+                    if let Some(section) = slot.widget().parent().and_downcast::<gtk4::Box>() {
+                        section.insert_child_after(new.widget(), Some(slot.widget()));
+                        section.remove(slot.widget());
+                    }
+                    *slot = new;
+                }
+            }
+            for key in rebuild {
+                log::info!("rebuilding bar {} on {}", key.0, if key.1.is_empty() { "the default display" } else { &key.1 });
+                copies.remove(&key);
+            }
+        }
+        self.reconcile();
     }
 
     /// Tell every plugin about the new computed CSS style.
@@ -154,8 +195,8 @@ impl Bars {
             content.add_css_class(&format!("output-{connector}"));
         }
 
-        let mut instances: Vec<_> = self.config.instances.iter().filter(|i| i.bars.contains(&bar.name)).collect();
-        instances.sort_by(|a, b| (a.section, a.order, &a.name).cmp(&(b.section, b.order, &b.name)));
+        let config = self.config.borrow();
+        let instances = on_bar(&config, &bar.name);
         let mut slots = Vec::new();
         for (section, class) in [(Section::Start, "start"), (Section::Center, "center"), (Section::End, "end")] {
             let b = gtk4::Box::new(orientation, 0);
@@ -164,7 +205,7 @@ impl Bars {
             for inst in instances.iter().filter(|i| i.section == section) {
                 let slot = Slot::new(SlotSpec {
                     instance: (*inst).clone(),
-                    plugin_path: self.plugins.get(&inst.plugin).cloned(),
+                    plugin_path: self.plugins.borrow().get(&inst.plugin).cloned(),
                     bar: bar.clone(),
                     output: connector.to_owned(),
                 });
@@ -206,6 +247,18 @@ impl Bars {
     }
 }
 
+/// The instances on a bar, in display order.
+fn on_bar<'a>(config: &'a Config, bar: &str) -> Vec<&'a Instance> {
+    let mut instances: Vec<_> = config.instances.iter().filter(|i| i.bars.iter().any(|b| b == bar)).collect();
+    instances.sort_by(|a, b| (a.section, a.order, &a.name).cmp(&(b.section, b.order, &b.name)));
+    instances
+}
+
+/// What a bar copy's widgets depend on: which instances sit where. Their settings may
+/// change without a rebuild.
+fn layout(config: &Config, bar: &str) -> Vec<(String, String, Section, bool)> {
+    on_bar(config, bar).into_iter().map(|i| (i.name.clone(), i.plugin.clone(), i.section, i.expand)).collect()
+}
 
 #[cfg(test)]
 mod tests {

@@ -2,7 +2,7 @@
 //! VEVENTs with DTSTART/DTEND/DURATION, TZID, all-day dates, RRULE/RDATE/EXDATE,
 //! RECURRENCE-ID overrides and STATUS:CANCELLED.
 
-use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -251,11 +251,11 @@ pub fn expand(ics: &str, day: NaiveDate, calendar: &str, color: &str) -> Vec<Eve
         };
         for s in starts {
             let (start, end) = if all_day {
-                let d = s.with_timezone(&Local).date_naive();
+                let d = crate::zone::local(s).date();
                 let days = duration.num_days().max(1);
                 (d.and_hms_opt(0, 0, 0).unwrap(), (d + Duration::days(days)).and_hms_opt(0, 0, 0).unwrap())
             } else {
-                let start = s.with_timezone(&Local).naive_local();
+                let start = crate::zone::local(s);
                 (start, start + duration)
             };
             let overlaps = start < day_end && (end > day_start || (end == start && start >= day_start));
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn utc_and_zoned_times_convert_to_local() {
         let ics = cal("BEGIN:VEVENT\r\nUID:z\r\nDTSTART;TZID=Asia/Tokyo:20260105T180000\r\nDTEND;TZID=Asia/Tokyo:20260105T190000\r\nSUMMARY:Tokyo\r\nEND:VEVENT\r\n");
-        let expected = chrono_tz::Asia::Tokyo.with_ymd_and_hms(2026, 1, 5, 18, 0, 0).unwrap().with_timezone(&Local).naive_local();
+        let expected = crate::zone::local(chrono_tz::Asia::Tokyo.with_ymd_and_hms(2026, 1, 5, 18, 0, 0).unwrap());
         let ev = expand(&ics, expected.date(), "", "");
         assert_eq!(ev[0].start, expected);
         assert_eq!(parse_when("20260105T090000Z", None), Some(When::Utc(t("2026-01-05 09:00"))));

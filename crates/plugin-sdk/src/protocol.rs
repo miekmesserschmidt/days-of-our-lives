@@ -14,6 +14,25 @@ pub struct Style {
     pub font_weight: u32,
 }
 
+/// A location profile from `locations.toml`, as selected by the instance's
+/// `location_profile`. Every field is optional (empty / `None`): plugins fill in the
+/// gaps from the IP address's location, else the system's (see `place`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Location {
+    /// The profile's name; "" = none selected (a blank profile).
+    pub profile: String,
+    /// What to call the place, e.g. in a tooltip.
+    pub name: String,
+    /// A place name to geocode ("Pretoria", "Hatfield, England"); used when the
+    /// coordinates are not given.
+    pub place: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    /// IANA time zone, e.g. "Africa/Johannesburg".
+    pub timezone: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Init {
     pub protocol: u32,
@@ -28,6 +47,8 @@ pub struct Init {
     pub style: Style,
     pub config: serde_json::Value,
     pub config_dir: String,
+    #[serde(default)]
+    pub location: Location,
 }
 
 /// Mouse button: 1 left, 2 middle, 3 right, 8/9 back/forward.
@@ -59,6 +80,7 @@ impl Pointer {
 /// Messages from the bar to a plugin (stdin).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
+#[allow(clippy::large_enum_variant)] // Init is sent once per process
 pub enum BarMsg {
     Init(Init),
     Resize { width: f64, height: f64, scale: f64 },

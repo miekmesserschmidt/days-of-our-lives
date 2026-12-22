@@ -8,7 +8,8 @@ mod icons;
 mod template;
 
 use anyhow::{bail, Context, Result};
-use dool_plugin_sdk::{Frame, Mouse, Out, Plugin, Tx};
+use dool_plugin_sdk::place::{self, Coordinates as Place};
+use dool_plugin_sdk::{Frame, Location, Mouse, Out, Plugin, Tx};
 use forecast::Forecast;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -17,19 +18,15 @@ use template::{Template, TAGS};
 
 const DEFAULT_TEMPLATE: &str = include_str!("../templates/default.svg");
 const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast";
-const GEOCODING_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 /// Shown for numbers while there is no forecast yet.
 const NO_VALUE: &str = "–";
 
 const DEFAULT_CONFIG: &str = r##"plugin = "weather"
-# Where: a city or suburb, looked up with Open-Meteo's geocoding. Add a region or
-# country after a comma when the name is ambiguous: "Hatfield, England",
-# "Springfield, Illinois". Or set location = "" and give coordinates (decimal degrees):
-#   latitude = -25.7449
-#   longitude = 28.1878
-location = "Pretoria"
-# Shown as {place}; "" = the name of the place found (or the coordinates).
-name = ""
+# Where comes from the location profile (locations.toml), chosen with e.g.
+#   location_profile = "home"
+# A profile gives `place` (a city or suburb, geocoded) or `latitude` / `longitude`, and
+# `name` for {place}. Without them: the IP address's location, else that of the
+# system's time zone.
 # celsius | fahrenheit
 temperature_unit = "celsius"
 # kmh | ms | mph | kn
@@ -63,10 +60,6 @@ section = "end"
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct Config {
-    location: String,
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    name: String,
     temperature_unit: String,
     wind_speed_unit: String,
     refresh_minutes: u64,
@@ -78,10 +71,6 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            location: String::new(),
-            latitude: None,
-            longitude: None,
-            name: String::new(),
             temperature_unit: "celsius".into(),
             wind_speed_unit: "kmh".into(),
             refresh_minutes: 15,
@@ -97,19 +86,6 @@ const WIND_UNITS: &[(&str, &str)] = &[("kmh", "km/h"), ("ms", "m/s"), ("mph", "m
 impl Config {
     /// Validate, with error messages that name the key.
     fn check(&self) -> Result<()> {
-        match (self.location.trim().is_empty(), self.latitude, self.longitude) {
-            (false, None, None) => {}
-            (true, Some(lat), Some(lon)) => {
-                if !(-90.0..=90.0).contains(&lat) {
-                    bail!("latitude: must be between -90 and 90, got {lat}");
-                }
-                if !(-180.0..=180.0).contains(&lon) {
-                    bail!("longitude: must be between -180 and 180, got {lon}");
-                }
-            }
-            (false, ..) => bail!("location: set either location or latitude and longitude, not both"),
-            (true, ..) => bail!("location: set a place name, or both latitude and longitude"),
-        }
         if !["celsius", "fahrenheit"].contains(&self.temperature_unit.as_str()) {
             bail!("temperature_unit: expected celsius | fahrenheit, got {:?}", self.temperature_unit);
         }
@@ -125,15 +101,9 @@ impl Config {
         Ok(())
     }
 
-    /// The place given by coordinates, if it was.
-    fn coordinates(&self) -> Option<Place> {
-        let (latitude, longitude) = (self.latitude?, self.longitude?);
-        Some(Place { name: format!("{latitude:.2}, {longitude:.2}"), latitude, longitude })
-    }
-
     /// Everything a cached forecast depends on.
-    fn cache_key(&self) -> String {
-        format!("{}|{:?}|{:?}|{}|{}", self.location.trim(), self.latitude, self.longitude, self.temperature_unit, self.wind_speed_unit)
+    fn cache_key(&self, loc: &Location) -> String {
+        format!("{}|{:?}|{:?}|{}|{}|{}", loc.place.trim(), loc.latitude, loc.longitude, loc.name, self.temperature_unit, self.wind_speed_unit)
     }
 
     fn forecast_query(&self, p: &Place) -> Vec<(&'static str, String)> {
@@ -146,13 +116,6 @@ impl Config {
         ]);
         q
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Place {
-    name: String,
-    latitude: f64,
-    longitude: f64,
 }
 
 /// The last forecast, so the weather shows at once on start (and offline).
@@ -174,71 +137,13 @@ fn get(url: &str, query: &[(&str, String)]) -> Result<String, String> {
     resp.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())
 }
 
-#[derive(Deserialize)]
-struct Found {
-    #[serde(default)]
-    results: Vec<Candidate>,
-}
-
-#[derive(Deserialize)]
-struct Candidate {
-    name: String,
-    latitude: f64,
-    longitude: f64,
-    #[serde(default)]
-    country: String,
-    #[serde(default)]
-    country_code: String,
-    admin1: Option<String>,
-    admin2: Option<String>,
-    admin3: Option<String>,
-    admin4: Option<String>,
-}
-
-impl Candidate {
-    /// Region and country names, most specific first.
-    fn areas(&self) -> Vec<&str> {
-        [&self.admin4, &self.admin3, &self.admin2, &self.admin1].into_iter().flatten().map(String::as_str).chain([self.country.as_str(), self.country_code.as_str()]).filter(|s| !s.is_empty()).collect()
-    }
-
-    /// Does `qualifier` ("Gauteng", "England", "US") name one of its areas?
-    fn is_in(&self, qualifier: &str) -> bool {
-        let q = qualifier.to_lowercase();
-        self.areas().iter().map(|a| a.to_lowercase()).any(|a| a == q || (q.chars().count() > 2 && a.contains(&q)))
-    }
-}
-
-/// The place for `location` ("Pretoria", "Hatfield, England") among the geocoder's
-/// results for its first part: the first one in every region named after the commas.
-fn pick(location: &str, json: &str) -> Result<Place, String> {
-    let mut parts = location.split(',').map(str::trim).filter(|s| !s.is_empty());
-    let name = parts.next().unwrap_or("");
-    let qualifiers: Vec<&str> = parts.collect();
-    let found: Found = serde_json::from_str(json).map_err(|e| format!("unexpected geocoding answer: {e}"))?;
-    if found.results.is_empty() {
-        return Err(format!("no place called {name:?} found; try a nearby town, or latitude and longitude"));
-    }
-    match found.results.iter().find(|c| qualifiers.iter().all(|q| c.is_in(q))) {
-        Some(c) => Ok(Place { name: c.name.clone(), latitude: c.latitude, longitude: c.longitude }),
-        None => {
-            let seen: Vec<String> = found.results.iter().take(5).map(|c| format!("{} ({})", c.name, c.areas().iter().rev().skip(1).take(2).rev().copied().collect::<Vec<_>>().join(", "))).collect();
-            Err(format!("no {name:?} in {:?}; found: {}", qualifiers.join(", "), seen.join("; ")))
-        }
-    }
-}
-
-fn geocode(location: &str) -> Result<Place, String> {
-    let name = location.split(',').next().unwrap_or("").trim().to_owned();
-    let json = get(GEOCODING_URL, &[("name", name), ("count", "20".into()), ("language", "en".into()), ("format", "json".into())]).map_err(|e| format!("geocoding failed: {e}"))?;
-    pick(location, &json)
-}
-
 enum Msg {
     Fetched(Result<(Place, String), String>),
 }
 
 struct Weather {
     cfg: Config,
+    location: Location,
     svg: Template,
     tooltip: Option<Template>,
     place: Option<Place>,
@@ -255,6 +160,7 @@ fn number(v: Option<f64>) -> String {
 impl Weather {
     fn new(cfg: Config, frame: &Frame) -> Result<Self> {
         cfg.check()?;
+        place::check(&frame.location).map_err(|e| anyhow::anyhow!("location profile {:?}: {e}", frame.location.profile))?;
         let text = if cfg.template.is_empty() {
             DEFAULT_TEMPLATE.to_owned()
         } else {
@@ -266,8 +172,9 @@ impl Weather {
         for unknown in svg.unknown.iter().chain(tooltip.iter().flat_map(|t| &t.unknown)) {
             log::warn!("unknown tag {{{unknown}}} (left as is); known: {}", TAGS.iter().map(|(t, _)| *t).collect::<Vec<_>>().join(", "));
         }
-        let place = cfg.coordinates();
-        Ok(Weather { cfg, svg, tooltip, place, forecast: None, last_error: None, cache: None })
+        let location = frame.location.clone();
+        let place = location.latitude.is_some().then(|| place::coordinates(&location).ok()).flatten();
+        Ok(Weather { cfg, location, svg, tooltip, place, forecast: None, last_error: None, cache: None })
     }
 
     /// The value of tag `name`.
@@ -293,10 +200,10 @@ impl Weather {
             "humidity" => number(c.and_then(|c| c.relative_humidity_2m)),
             "wind" => number(c.and_then(|c| c.wind_speed_10m)),
             "windunit" => WIND_UNITS.iter().find(|(u, _)| *u == self.cfg.wind_speed_unit).map_or("", |(_, l)| l).into(),
-            "place" => match (&self.cfg.name, &self.place) {
+            "place" => match (&self.location.name, &self.place) {
                 (n, _) if !n.is_empty() => n.clone(),
                 (_, Some(p)) => p.name.clone(),
-                _ => self.cfg.location.split(',').next().unwrap_or("").trim().to_owned(),
+                _ => self.location.place.split(',').next().unwrap_or("").trim().to_owned(),
             },
             "updated" => f.and_then(Forecast::now).map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
             "color" => color.into(),
@@ -308,7 +215,7 @@ impl Weather {
     /// Take a cached forecast if it was fetched with the same settings.
     fn load_cache(&mut self, text: &str) {
         let Ok(c) = serde_json::from_str::<Cached>(text) else { return };
-        if c.key == self.cfg.cache_key() {
+        if c.key == self.cfg.cache_key(&self.location) {
             self.forecast = Forecast::parse(&c.forecast).ok();
             self.place = Some(c.place);
         }
@@ -327,9 +234,9 @@ impl Plugin for Weather {
         }
         w.cache = Some(path);
         // One thread: look the place up (once), then fetch the forecast every refresh.
-        let (cfg, mut place, refresh) = (w.cfg.clone(), w.place.clone(), Duration::from_secs(w.cfg.refresh_minutes * 60));
+        let (cfg, location, mut place, refresh) = (w.cfg.clone(), w.location.clone(), w.place.clone(), Duration::from_secs(w.cfg.refresh_minutes * 60));
         std::thread::spawn(move || loop {
-            let result = match place.clone().map_or_else(|| geocode(&cfg.location), Ok) {
+            let result = match place.clone().map_or_else(|| place::coordinates(&location), Ok) {
                 Ok(p) => get(FORECAST_URL, &cfg.forecast_query(&p)).map_err(|e| format!("forecast failed: {e}")).and_then(|json| Forecast::parse(&json).map(|_| (p, json))),
                 Err(e) => Err(e),
             };
@@ -352,7 +259,7 @@ impl Plugin for Weather {
                 self.last_error = None;
                 self.forecast = Forecast::parse(&json).ok();
                 if let Some(path) = &self.cache {
-                    let text = serde_json::to_string(&Cached { key: self.cfg.cache_key(), place: place.clone(), forecast: json }).unwrap_or_default();
+                    let text = serde_json::to_string(&Cached { key: self.cfg.cache_key(&self.location), place: place.clone(), forecast: json }).unwrap_or_default();
                     let _ = std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(path, text));
                 }
                 self.place = Some(place);
@@ -411,6 +318,7 @@ mod tests {
             scale: 1.0,
             style: Style { color: "#ffffff".into(), font_family: "Inter".into(), font_size: 10.0, font_weight: 400 },
             config_dir: "/tmp".into(),
+            location: Location { place: "Pretoria".into(), ..Default::default() },
         }
     }
 
@@ -418,8 +326,16 @@ mod tests {
         serde_json::from_value(json).unwrap()
     }
 
+    fn at(location: Location) -> Frame {
+        Frame { location, ..frame() }
+    }
+
     fn weather(json: serde_json::Value) -> Weather {
-        let mut w = Weather::new(cfg(json), &frame()).unwrap();
+        weather_in(json, frame())
+    }
+
+    fn weather_in(json: serde_json::Value, f: Frame) -> Weather {
+        let mut w = Weather::new(cfg(json), &f).unwrap();
         let place = w.place.clone().unwrap_or(Place { name: "Pretoria".into(), latitude: -25.7, longitude: 28.2 });
         w.update(Msg::Fetched(Ok((place, PRETORIA.into()))), &frame());
         w
@@ -439,7 +355,7 @@ mod tests {
 
     #[test]
     fn default_template_shows_icon_temperature_and_range() {
-        let mut w = weather(serde_json::json!({"location": "Pretoria"}));
+        let mut w = weather(serde_json::json!({}));
         let svg = w.render(&frame());
         assert!(svg.contains(r#"<g id="clear-day""#) && svg.contains(">29°<") && svg.contains(">17°–31°<"), "{svg}");
         let (icon, _) = paint(&svg);
@@ -452,7 +368,7 @@ mod tests {
 
     #[test]
     fn without_a_forecast_it_shows_not_available() {
-        let mut w = Weather::new(cfg(serde_json::json!({"location": "Hatfield, England", "icon_style": "monochrome"})), &frame()).unwrap();
+        let mut w = Weather::new(cfg(serde_json::json!({"icon_style": "monochrome"})), &at(Location { place: "Hatfield, England".into(), ..Default::default() })).unwrap();
         let svg = w.render(&frame());
         assert!(svg.contains(r#"<g id="not-available""#) && svg.contains(r##"color="#ffffff""##) && svg.contains(">–°<"), "{svg}");
         assert_eq!(w.value("place", &frame()), "Hatfield");
@@ -462,7 +378,7 @@ mod tests {
 
     #[test]
     fn tags_units_and_coordinates() {
-        let w = weather(serde_json::json!({"latitude": -25.7449, "longitude": 28.1878, "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "template": "", "tooltip": ""}));
+        let w = weather_in(serde_json::json!({"temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "template": "", "tooltip": ""}), at(Location { latitude: Some(-25.7449), longitude: Some(28.1878), ..Default::default() }));
         let v = |n| w.value(n, &frame());
         assert_eq!([v("unit"), v("windunit"), v("place"), v("updated"), v("summary"), v("humidity"), v("chance"), v("uv")], ["°F", "mph", "-25.74, 28.19", "17:15", "sunny", "18", "7", "3"]);
         let q = w.cfg.forecast_query(w.place.as_ref().unwrap());
@@ -472,40 +388,28 @@ mod tests {
 
     #[test]
     fn cache_is_used_only_with_the_same_settings() {
-        let w = weather(serde_json::json!({"location": "Pretoria"}));
-        let cached = serde_json::to_string(&Cached { key: w.cfg.cache_key(), place: w.place.clone().unwrap(), forecast: PRETORIA.into() }).unwrap();
-        let mut same = Weather::new(cfg(serde_json::json!({"location": "Pretoria"})), &frame()).unwrap();
+        let w = weather(serde_json::json!({}));
+        let cached = serde_json::to_string(&Cached { key: w.cfg.cache_key(&w.location), place: w.place.clone().unwrap(), forecast: PRETORIA.into() }).unwrap();
+        let mut same = Weather::new(cfg(serde_json::json!({})), &frame()).unwrap();
         same.load_cache(&cached);
         assert!(same.forecast.is_some());
-        let mut other = Weather::new(cfg(serde_json::json!({"location": "Pretoria", "temperature_unit": "fahrenheit"})), &frame()).unwrap();
+        let mut other = Weather::new(cfg(serde_json::json!({"temperature_unit": "fahrenheit"})), &frame()).unwrap();
         other.load_cache(&cached);
         assert!(other.forecast.is_none());
     }
 
-    #[test]
-    fn geocoding_picks_the_place_in_the_named_region() {
-        let json = r#"{"results":[
-            {"name":"Hatfield","latitude":40.28,"longitude":-75.3,"country":"United States","country_code":"US","admin1":"Pennsylvania","admin2":"Montgomery County"},
-            {"name":"Hatfield","latitude":51.76,"longitude":-0.22,"country":"United Kingdom","country_code":"GB","admin1":"England","admin2":"Hertfordshire","admin4":"Hatfield"}]}"#;
-        assert_eq!(pick("Hatfield", json).unwrap().latitude, 40.28);
-        assert_eq!(pick("Hatfield, England", json).unwrap().latitude, 51.76);
-        assert_eq!(pick("hatfield, hertfordshire, gb", json).unwrap().latitude, 51.76);
-        let e = pick("Hatfield, Pretoria", json).unwrap_err();
-        assert!(e.contains(r#"no "Hatfield" in "Pretoria""#) && e.contains("Hatfield (England, United Kingdom)"), "{e}");
-        assert!(pick("Nowhere", r#"{"generationtime_ms":0.1}"#).unwrap_err().contains("no place called"));
-    }
 
     #[test]
     fn config_errors_name_the_key() {
         let err = |json| Weather::new(cfg(json), &frame()).err().unwrap().to_string();
-        assert!(err(serde_json::json!({})).starts_with("location:"));
-        assert!(err(serde_json::json!({"location": "Pretoria", "latitude": 1.0, "longitude": 2.0})).starts_with("location:"));
-        assert!(err(serde_json::json!({"latitude": 91.0, "longitude": 2.0})).starts_with("latitude:"));
-        assert!(err(serde_json::json!({"location": "x", "temperature_unit": "kelvin"})).starts_with("temperature_unit:"));
-        assert!(err(serde_json::json!({"location": "x", "wind_speed_unit": "knots"})).starts_with("wind_speed_unit:"));
-        assert!(err(serde_json::json!({"location": "x", "refresh_minutes": 0})).starts_with("refresh_minutes:"));
-        assert!(err(serde_json::json!({"location": "x", "icon_style": "line"})).starts_with("icon_style:"));
-        assert!(err(serde_json::json!({"location": "x", "template": "/nonexistent.svg"})).starts_with("template: /nonexistent.svg"));
+        let e = Weather::new(cfg(serde_json::json!({})), &at(Location { profile: "home".into(), latitude: Some(91.0), longitude: Some(2.0), ..Default::default() })).err().unwrap().to_string();
+        assert!(e.starts_with(r#"location profile "home": latitude:"#), "{e}");
+        assert!(serde_json::from_value::<Config>(serde_json::json!({"location": "Pretoria"})).is_err(), "the place is in the location profile now");
+        assert!(err(serde_json::json!({"temperature_unit": "kelvin"})).starts_with("temperature_unit:"));
+        assert!(err(serde_json::json!({"wind_speed_unit": "knots"})).starts_with("wind_speed_unit:"));
+        assert!(err(serde_json::json!({"refresh_minutes": 0})).starts_with("refresh_minutes:"));
+        assert!(err(serde_json::json!({"icon_style": "line"})).starts_with("icon_style:"));
+        assert!(err(serde_json::json!({"template": "/nonexistent.svg"})).starts_with("template: /nonexistent.svg"));
     }
 
     #[test]
@@ -514,6 +418,6 @@ mod tests {
         table.remove("plugin");
         table.remove("position");
         let c: Config = table.try_into().unwrap();
-        assert!(c.check().is_ok() && c.location == "Pretoria" && c.refresh_minutes == 15 && c.temperature_unit == "celsius");
+        assert!(c.check().is_ok() && c.refresh_minutes == 15 && c.temperature_unit == "celsius");
     }
 }

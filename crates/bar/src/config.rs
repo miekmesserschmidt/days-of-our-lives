@@ -5,6 +5,7 @@
 //! tables merge key by key, everything else is replaced.
 
 use anyhow::{bail, Context, Result};
+use dool_plugin_sdk::Location;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
@@ -71,6 +72,8 @@ pub struct Instance {
     pub config: serde_json::Value,
     /// Directory of the most specific file that defined this instance.
     pub config_dir: PathBuf,
+    /// The `location_profile` from `locations.toml`; blank without one.
+    pub location: Location,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -142,7 +145,31 @@ fn read_instances(dir: &Path) -> Result<BTreeMap<String, Table>> {
     Ok(out)
 }
 
+/// The keys of a location profile.
+const LOCATION_KEYS: &[&str] = &["name", "place", "latitude", "longitude", "timezone"];
+
+/// `locations.toml` of both dirs (user over global): named location profiles.
+fn read_locations(global_dir: &Path, user_dir: &Path) -> Result<BTreeMap<String, Location>> {
+    let mut merged = Value::Table(read_toml(&global_dir.join("locations.toml"))?.unwrap_or_default());
+    if let Some(user) = read_toml(&user_dir.join("locations.toml"))? {
+        merge(&mut merged, Value::Table(user));
+    }
+    let Value::Table(merged) = merged else { unreachable!() };
+    let mut out = BTreeMap::new();
+    for (name, v) in merged {
+        let Value::Table(t) = v else { bail!("locations.toml: {name} must be a table ([{name}])") };
+        if let Some(key) = t.keys().find(|k| !LOCATION_KEYS.contains(&k.as_str())) {
+            bail!("locations.toml: [{name}] unknown key {key:?}; known: {}", LOCATION_KEYS.join(", "));
+        }
+        let mut loc: Location = Value::Table(t).try_into().with_context(|| format!("locations.toml: [{name}]"))?;
+        loc.profile = name.clone();
+        out.insert(name, loc);
+    }
+    Ok(out)
+}
+
 pub fn load(global_dir: &Path, user_dir: &Path) -> Result<Config> {
+    let locations = read_locations(global_dir, user_dir)?;
     let mut main = Value::Table(read_toml(&global_dir.join("config.toml"))?.unwrap_or_default());
     if let Some(user) = read_toml(&user_dir.join("config.toml"))? {
         merge(&mut main, Value::Table(user));
@@ -162,7 +189,7 @@ pub fn load(global_dir: &Path, user_dir: &Path) -> Result<Config> {
             global_dir.join("plugins.d")
         };
         let Value::Table(table) = value else { unreachable!() };
-        if let Some(inst) = parse_instance(&name, table, dir).with_context(|| format!("plugins.d/{name}.toml"))? {
+        if let Some(inst) = parse_instance(&name, table, dir, &locations).with_context(|| format!("plugins.d/{name}.toml"))? {
             instances.push(inst);
         }
     }
@@ -256,10 +283,17 @@ pub fn parse_margin(v: &Value) -> Result<[i32; 4]> {
     }
 }
 
-fn parse_instance(name: &str, mut t: Table, config_dir: PathBuf) -> Result<Option<Instance>> {
+fn parse_instance(name: &str, mut t: Table, config_dir: PathBuf, locations: &BTreeMap<String, Location>) -> Result<Option<Instance>> {
     if !take_bool(&mut t, "enabled", true)? {
         return Ok(None);
     }
+    let location = match take_str(&mut t, "location_profile", "")?.as_str() {
+        "" => Location::default(),
+        p => locations.get(p).cloned().with_context(|| {
+            let known: Vec<&str> = locations.keys().map(String::as_str).collect();
+            format!("location_profile: no profile {p:?} in locations.toml (known: {})", if known.is_empty() { "none".into() } else { known.join(", ") })
+        })?,
+    };
     let plugin = match t.remove("plugin") {
         Some(v) => str_of(&v, "plugin")?.to_owned(),
         None => bail!("missing `plugin = \"<name>\"`"),
@@ -290,7 +324,7 @@ fn parse_instance(name: &str, mut t: Table, config_dir: PathBuf) -> Result<Optio
         log::warn!("plugins.d/{name}.toml: unknown key position.{key} ignored");
     }
     let config = serde_json::to_value(&t).context("convert config to JSON")?;
-    Ok(Some(Instance { name: name.into(), plugin, bars, section, order, expand, config, config_dir }))
+    Ok(Some(Instance { name: name.into(), plugin, bars, section, order, expand, config, config_dir, location }))
 }
 
 fn expand_home(s: &str) -> PathBuf {
@@ -337,6 +371,28 @@ mod tests {
         let d = std::env::temp_dir().join(format!("dool-config-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn instances_get_their_location_profile() {
+        let d = tmp("locations");
+        let (g, u) = (d.join("etc"), d.join("user"));
+        write(&g, "locations.toml", "[home]\nplace = \"Pretoria\"\ntimezone = \"Africa/Johannesburg\"\n");
+        write(&u, "locations.toml", "[home]\nname = \"Home\"\n");
+        write(&u, "plugins.d/clock.toml", "plugin = \"clock\"\nlocation_profile = \"home\"\n");
+        write(&u, "plugins.d/plain.toml", "plugin = \"clock\"\n");
+        let c = load(&g, &u).unwrap();
+        let home = &c.instances.iter().find(|i| i.name == "clock").unwrap();
+        assert_eq!((home.location.profile.as_str(), home.location.name.as_str(), home.location.place.as_str(), home.location.timezone.as_str()), ("home", "Home", "Pretoria", "Africa/Johannesburg"));
+        assert!(home.config.get("location_profile").is_none(), "not passed on as plugin config");
+        assert_eq!(c.instances.iter().find(|i| i.name == "plain").unwrap().location, Location::default());
+
+        write(&u, "plugins.d/clock.toml", "plugin = \"clock\"\nlocation_profile = \"work\"\n");
+        let e = format!("{:#}", load(&g, &u).unwrap_err());
+        assert!(e.contains("plugins.d/clock.toml") && e.contains(r#"no profile "work""#) && e.contains("known: home"), "{e}");
+        write(&u, "locations.toml", "[home]\nlat = 1\n");
+        assert!(format!("{:#}", load(&g, &u).unwrap_err()).contains(r#"unknown key "lat""#));
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

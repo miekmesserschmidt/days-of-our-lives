@@ -74,7 +74,10 @@ def resolve_path(frame, path):
 
 def _frame_from_init(init):
     keys = ("instance", "bar", "output", "edge", "orientation", "width", "height", "scale", "style", "config_dir")
-    return {k: init.get(k) for k in keys}
+    frame = {k: init.get(k) for k in keys}
+    # The instance's location profile (locations.toml); {} = none selected.
+    frame["location"] = init.get("location") or {}
+    return frame
 
 
 def run(plugin_class, describe, default_config):

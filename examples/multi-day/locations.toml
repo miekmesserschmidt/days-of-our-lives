@@ -1,0 +1,14 @@
+# Named location profiles. A plugin instance picks one with
+#   location_profile = "pretoria"
+# Every key is optional; what a profile leaves out (or every key, without a profile)
+# is the IP address's location / time zone, else the system's.
+
+[pretoria]
+place = "Pretoria"             # geocoded with Open-Meteo; or latitude / longitude
+timezone = "Africa/Johannesburg"
+
+
+[perigian_springs]
+name = "Perigian springs"
+latitude = -26.392
+longitude = 153.0893

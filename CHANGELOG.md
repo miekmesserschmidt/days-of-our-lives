@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The bar reloads its configuration when `config.toml` or a `plugins.d/*.toml`
+  changes (in the global or the user dir). Plugin instances whose settings changed
+  are restarted in place; the others keep running. A bar whose own settings or set
+  of instances changed is rebuilt. An invalid file is logged and the running
+  configuration kept.
+
+- **Location profiles** in a new `locations.toml` (global and user dir, merged like
+  `config.toml`, reloaded on change): named profiles with `name`, `place`
+  (geocoded), `latitude`/`longitude` and `timezone`, all optional. The clock,
+  day-display, today and weather instances pick one with `location_profile`; without
+  one they get a blank profile. What a profile leaves out is the public IP address's
+  location and time zone (ipwho.is, looked up in the background and retried every 10
+  minutes), else the system's time zone and its coordinates. The bar sends the
+  profile to the plugin in `init` (`location`); `check-config` shows it.
+- Plugin SDK: a `place` feature that resolves a profile: `place::zone()`,
+  `place::watch_zone()`, `place::coordinates()`, `place::check()`, plus
+  `place::ip_place()`, `place::geocode()`, `place::system_location()` and
+  `place::Zone`. The Python SDK puts the profile in `frame["location"]`.
+
+### Changed
+
+- **Breaking:** location and time zone keys moved from the plugins into location
+  profiles. Removed: `timezone` (clock, day-display), `weather.latitude` /
+  `weather.longitude` (today), and `location`, `latitude`, `longitude` and `name`
+  (weather). Old configs fail with an error naming the key; put the values in a
+  profile in `locations.toml` and select it with `location_profile`.
+
 ## [0.8.1] - 2026-12-12
 
 ### Changed

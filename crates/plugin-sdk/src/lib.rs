@@ -9,6 +9,8 @@ pub mod svg;
 pub mod tick;
 #[cfg(feature = "hypr")]
 pub mod hypr;
+#[cfg(feature = "place")]
+pub mod place;
 
-pub use protocol::{Button, Init, Pointer, Rect, Style};
+pub use protocol::{Button, Init, Location, Pointer, Rect, Style};
 pub use run::{run, Describe, Frame, Mouse, Out, Plugin, Tx};

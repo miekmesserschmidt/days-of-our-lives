@@ -9,9 +9,11 @@
 mod ics;
 mod layout;
 mod weather;
+mod zone;
 
 use anyhow::{bail, Result};
-use chrono::{Local, NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime};
+use dool_plugin_sdk::place::{self, Zone};
 use dool_plugin_sdk::svg::{check_color, esc, num, Svg};
 use dool_plugin_sdk::{tick, Frame, Mouse, Out, Plugin, Tx};
 use ics::Event;
@@ -52,15 +54,16 @@ reverse_scroll = false
 # rows on a horizontal bar, columns on a vertical one.
 display_days_forward = 0
 display_days_backward = 0
+# The time zone of the timeline and the events, and where the weather is for, come
+# from the location profile (locations.toml), chosen with e.g.
+#   location_profile = "home"
+# What the profile leaves out is the IP address's (time zone, coordinates), else the
+# system's.
 
 # Weather graphs over the events, from Open-Meteo (free, no API key): hourly values
 # from 7 days back to 7 days ahead. Hover the timeline for the weather at that moment.
 [weather]
 enabled = false
-# Decimal degrees; leave both out for the location of the public IP address (from
-# ipwho.is), or, without one, that of the system's time zone (e.g. Africa/Johannesburg).
-#   latitude = -25.7449
-#   longitude = 28.1878
 # How often to fetch the forecast, in minutes (at least 5).
 refresh_minutes = 30
 # The side where every graph's zero is: top | bottom on a horizontal timeline,
@@ -214,6 +217,8 @@ enum Msg {
     /// An Open-Meteo forecast.
     Weather(Result<String, String>),
     Tick,
+    /// The time zone of the IP address's location.
+    Zone(Zone),
     /// The return-to-today timeout started at `Calendar::leaves == n` has passed.
     ReturnToToday(u64),
 }
@@ -250,6 +255,8 @@ struct Calendar {
     /// The shown weather graphs, bottom first; empty without weather.
     graphs: Vec<Graph>,
     weather: Option<Series>,
+    /// The forecast `weather` was parsed from, to parse again in another time zone.
+    weather_json: Option<String>,
     /// What the cached forecast must have been fetched with to be used.
     weather_key: String,
     weather_error: Option<String>,
@@ -439,6 +446,7 @@ impl Plugin for Calendar {
 
     fn start(cfg: Config, frame: &Frame, tx: Tx<Msg>) -> Result<Self> {
         Calendar::check(&cfg)?;
+        place::check(&frame.location).map_err(|e| anyhow::anyhow!("location profile {:?}: {e}", frame.location.profile))?;
         let mut urls = Vec::new();
         for (i, f) in cfg.calendars.iter().enumerate() {
             let url = if !f.url.is_empty() {
@@ -465,41 +473,37 @@ impl Plugin for Calendar {
         }
         tick::every_minute(tx.clone(), || Msg::Tick);
 
-        // Weather: the configured coordinates, else the IP address's place, else the
-        // system time zone's. Looked up in the thread, so start-up does not wait.
-        let (mut graphs, mut weather, mut weather_key) = (vec![], None, String::new());
+        let tz_tx = tx.clone();
+        zone::set(place::watch_zone(&frame.location, move |tz| {
+            let _ = tz_tx.send(Msg::Zone(tz));
+        }));
+
+        // Weather: where the location profile says, filled in from the IP address or
+        // the system. Looked up in the thread, so start-up does not wait.
+
+        let (mut graphs, mut weather, mut weather_json, mut weather_key) = (vec![], None, None, String::new());
         if cfg.weather.enabled {
             let w = cfg.weather.clone();
             graphs = w.graphs();
-            weather_key = format!("{:?}|{:?}|{}", w.latitude, w.longitude, w.url(0.0, 0.0));
+            let location = frame.location.clone();
+            weather_key = format!("{:?}|{}", (&location.place, location.latitude, location.longitude), w.url(0.0, 0.0));
             let cached = std::fs::read_to_string(weather_cache_path(&frame.instance)).ok().and_then(|t| serde_json::from_str::<CachedWeather>(&t).ok());
-            weather = cached.filter(|c| c.key == weather_key).and_then(|c| Series::parse(&c.forecast).ok());
+            weather_json = cached.filter(|c| c.key == weather_key).map(|c| c.forecast);
+            weather = weather_json.as_deref().and_then(|j| Series::parse(j).ok());
             let (tx, refresh) = (tx.clone(), Duration::from_secs(w.refresh_minutes * 60));
-            std::thread::spawn(move || {
-                let mut ip_place = None;
-                loop {
-                    let place = match (w.latitude, w.longitude) {
-                        (Some(lat), Some(lon)) => Ok((lat, lon)),
-                        _ => {
-                            if ip_place.is_none() {
-                                ip_place = weather::ip_location().map_err(|e| log::warn!("weather: no location from the IP address: {e}")).ok();
-                            }
-                            ip_place.map_or_else(|| weather::system_location().map_err(|e| format!("no location: {e}; set weather.latitude and weather.longitude")), Ok)
-                        }
-                    };
-                    let result = place.and_then(|(lat, lon)| {
-                        let url = w.url(lat, lon);
-                        fetch(&url).map_err(|e| format!("{e} ({url})"))
-                    });
-                    if !tx.send(Msg::Weather(result)) {
-                        return;
-                    }
-                    std::thread::sleep(refresh);
+            std::thread::spawn(move || loop {
+                let result = place::coordinates(&location).and_then(|c| {
+                    let url = w.url(c.latitude, c.longitude);
+                    fetch(&url).map_err(|e| format!("{e} ({url})"))
+                });
+                if !tx.send(Msg::Weather(result)) {
+                    return;
                 }
+                std::thread::sleep(refresh);
             });
         }
 
-        let now = Local::now().naive_local();
+        let now = zone::now();
         let mut cal = Calendar {
             last_error: vec![None; feeds.len()],
             tx: Some(tx),
@@ -512,6 +516,7 @@ impl Plugin for Calendar {
             leaves: 0,
             graphs,
             weather,
+            weather_json,
             weather_key,
             weather_error: None,
             weather_hovered: None,
@@ -525,11 +530,22 @@ impl Plugin for Calendar {
         match msg {
             Msg::Tick => {
                 let was_today = self.day == self.today();
-                self.now = Local::now().naive_local();
+                self.now = zone::now();
                 // At midnight, follow to the new day unless another day is being browsed.
                 if was_today {
                     self.show(self.today());
                 }
+            }
+            Msg::Zone(tz) => {
+                log::info!("time zone {tz:?} (from the IP address)");
+                let was_today = self.day == self.today();
+                zone::set(tz);
+                self.now = zone::now();
+                self.weather = self.weather_json.as_deref().and_then(|j| Series::parse(j).ok());
+                if was_today && self.day != self.today() {
+                    self.day = self.today();
+                }
+                self.reexpand();
             }
             Msg::ReturnToToday(n) => return n == self.leaves && self.show(self.today()),
             Msg::Fetched(i, Ok(text)) => {
@@ -558,7 +574,8 @@ impl Plugin for Calendar {
                             return false;
                         }
                         let path = weather_cache_path(&frame.instance);
-                        let cached = serde_json::to_string(&CachedWeather { key: self.weather_key.clone(), forecast: json }).unwrap_or_default();
+                        let cached = serde_json::to_string(&CachedWeather { key: self.weather_key.clone(), forecast: json.clone() }).unwrap_or_default();
+                        self.weather_json = Some(json);
                         let _ = std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(&path, cached));
                         self.weather = Some(series);
                     }
@@ -759,6 +776,7 @@ mod tests {
             scale: 1.0,
             style: Style { color: "#ffffff".into(), font_family: "Inter".into(), font_size: 10.0, font_weight: 400 },
             config_dir: "/tmp".into(),
+            location: Default::default(),
         }
     }
 
@@ -789,6 +807,7 @@ mod tests {
             last_error: vec![],
             graphs: vec![],
             weather: None,
+            weather_json: None,
             weather_key: String::new(),
             weather_error: None,
             weather_hovered: None,

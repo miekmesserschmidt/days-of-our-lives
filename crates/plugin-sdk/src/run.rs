@@ -29,6 +29,8 @@ pub struct Frame {
     pub style: Style,
     /// Directory of the instance's TOML file; relative paths in the config are relative to it.
     pub config_dir: PathBuf,
+    /// The instance's location profile.
+    pub location: crate::protocol::Location,
 }
 
 impl Frame {
@@ -44,6 +46,7 @@ impl Frame {
             scale: init.scale,
             style: init.style.clone(),
             config_dir: PathBuf::from(&init.config_dir),
+            location: init.location.clone(),
         }
     }
 

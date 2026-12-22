@@ -272,7 +272,6 @@ version = "0.8.1"
 dependencies = [
  "anyhow",
  "chrono",
- "chrono-tz",
  "dool-plugin-sdk",
  "log",
  "serde",
@@ -296,10 +295,13 @@ name = "dool-plugin-sdk"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "chrono",
+ "chrono-tz",
  "log",
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "ureq",
 ]
 
 [[package]]

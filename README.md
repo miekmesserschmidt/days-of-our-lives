@@ -11,7 +11,7 @@ This is a vibe-coded hyperland bar with some plugin functionality that I want. I
 - **Bars anywhere.** Any number of bars, on any display and any screen edge (left and
   right bars are vertical), with margins and reserved space.
 - **TOML for structure, CSS for looks.** Global settings in `/etc/days-of-our-lives/`,
-  overridden by `~/.config/days-of-our-lives/`. Styling is real GTK CSS and reloads live.
+  overridden by `~/.config/days-of-our-lives/`. Styling is real GTK CSS; config and CSS reload live.
 
 Included plugins:
 
@@ -77,8 +77,11 @@ Only one bar process runs per Wayland display, so doing both is harmless
 User files are deep-merged over the global ones (tables key by key; other values are
 replaced). A user `plugins.d/clock.toml` overrides the global `clock.toml`;
 `enabled = false` switches a global bar or plugin instance off. `--config-dir <dir>`
-uses another user dir; `$DOOL_ETC_DIR` replaces `/etc/days-of-our-lives`. TOML is read
-at start (restart the bar after changes); CSS reloads live.
+uses another user dir; `$DOOL_ETC_DIR` replaces `/etc/days-of-our-lives`. The TOML
+files are watched: when a `plugins.d/*.toml` changes, the instances whose settings
+changed are restarted with the new settings (the others keep running); a bar whose own
+settings or set of instances changed is rebuilt. An invalid file is logged and the
+running configuration kept. `log_level` still needs a restart. CSS reloads live too.
 
 ### Bars — `config.toml`
 
@@ -122,6 +125,7 @@ Besides the plugin's own keys, every file has:
 ```toml
 plugin = "today"       # required: runs dool-plugin-today
 enabled = true            # false switches the instance off
+location_profile = "home" # a profile from locations.toml (default: none = a blank one)
 
 [position]
 bar = ["main", "side"]    # one bar or several (default "main")
@@ -131,6 +135,35 @@ expand = false            # true: take the remaining space along the bar
 ```
 
 Relative paths in a plugin's config are relative to its TOML file; `~/` is `$HOME`.
+
+### Locations — `locations.toml`
+
+Where and in which time zone the clock, day-display, today and weather plugins work
+comes from named location profiles in `locations.toml` (global and user dir, merged
+like `config.toml`). An instance picks one with `location_profile = "<name>"`.
+
+```toml
+[home]
+name = "Linden"                    # what to call it, e.g. {place} in the weather plugin
+place = "Pretoria"                 # a place name, geocoded with Open-Meteo …
+# latitude = -26.1365              # … or coordinates instead (not both)
+# longitude = 27.9915
+timezone = "Africa/Johannesburg"   # IANA zone
+
+[travel]                           # a blank profile: everything from the IP address
+```
+
+Every key is optional. What a profile leaves out (and everything, for an instance
+without `location_profile`) is filled in, in order, from:
+
+1. the public IP address: its location and time zone, from
+   [ipwho.is](https://ipwho.is) (looked up in the background and retried every 10
+   minutes until it succeeds; until then the system's is used);
+2. the system: its time zone (`$TZ`, `/etc/localtime`, `/etc/timezone` or
+   `timedatectl`), and that zone's coordinates in the tz database's `zone1970.tab`.
+
+Set `timezone` and `latitude`/`longitude` (or `place`) to keep the plugins off the
+network for this. `days-of-our-lives check-config` shows each instance's profile.
 
 ### Commands
 
@@ -172,9 +205,9 @@ the date.
 
 ```toml
 plugin = "clock"
+location_profile = "home"          # the time zone (see Locations)
 face = ""                          # "" = the bundled face, or the path of your own SVG
 update_interval_seconds = "auto"   # "auto" = 1 with a second hand, else 60; or seconds
-timezone = ""                      # IANA zone, e.g. "Africa/Johannesburg"; "" = local
 tooltip_format = "%A, %d %B %Y"    # strftime; "" = no tooltip
 ```
 
@@ -207,6 +240,7 @@ events are a thin strip.
 
 ```toml
 plugin = "today"
+location_profile = "home"          # time zone and weather place (see Locations)
 orientation = "auto"               # horizontal | vertical | auto (= follow the bar)
 refresh_seconds = 120              # reload every feed this often (minimum 10)
 show_all_day = true                # thin strip for all-day events
@@ -241,8 +275,6 @@ url = "https://example.com/work.ics"           # https://, webcal:// or file://
 
 [weather]                          # weather graphs over the events
 enabled = false
-# latitude = -25.7449              # both left out = the IP address's location (ipwho.is),
-# longitude = 28.1878              # else that of the system's time zone
 refresh_minutes = 30               # fetch the forecast this often (at least 5)
 zero_horizontal = "bottom"         # the graphs' zero side on a horizontal timeline: top | bottom
 zero_vertical = "left"             # … and on a vertical one: left | right
@@ -283,14 +315,11 @@ instances), time zones and all-day events. Downloads are cached in
 `~/.cache/days-of-our-lives/today/`, so events show at once and offline. Secret URLs
 are never logged.
 
+The timeline, the events and the weather hours are in the location profile's time
+zone, the weather is for its place (see [Locations](#locations--locationstoml)).
+
 Weather: the forecast is fetched with `past_days = 7` and `forecast_days = 8` (today
-and 7 more), so the graphs are there while you scroll a week either way. Without
-`latitude` / `longitude` the place is that of the public IP address (looked up at
-ipwho.is, again on every refresh until it succeeds); if that fails, that of the
-system's time zone (from `$TZ`,
-`/etc/localtime`, `/etc/timezone` or `timedatectl`, looked up in the tz database's
-`zone1970.tab`) — accurate to a region, which is good enough for the weather; set the
-coordinates for your exact place. Each graph spans its day band from `min` at the
+and 7 more), so the graphs are there while you scroll a week either way. Each graph spans its day band from `min` at the
 zero side to `max` at the other (values beyond are clipped), drawn over the events and
 under the past shade; the temperature colours are fixed per °C (-10 dark blue, 0 blue, 10
 light blue, 18 pale yellow, 25 orange, 32 red-orange, 36 red, 40 maroon). Forecasts
@@ -347,9 +376,9 @@ the month); point `template` at your own SVG for any other look.
 
 ```toml
 plugin = "day-display"
+location_profile = "home"          # the time zone (see Locations)
 template = ""                      # "" = the built-in page, or the path of your SVG
 tooltip = "{day} {daynum} {month} {year}"   # same tags; "" = no tooltip
-timezone = ""                      # IANA zone, e.g. "Africa/Johannesburg"; "" = local
 interval_ms = 0                    # redraw interval; 0 = as often as the template needs
 
 [position]
@@ -439,10 +468,7 @@ temperatures.
 
 ```toml
 plugin = "weather"
-location = "Pretoria"              # a city or suburb; "Hatfield, England" narrows it down
-# latitude = -25.7449              # … or coordinates instead (with location = "")
-# longitude = 28.1878
-name = ""                          # shown as {place}; "" = the place found / coordinates
+location_profile = "home"          # where (see Locations); none = the IP address's place
 temperature_unit = "celsius"       # celsius | fahrenheit
 wind_speed_unit = "kmh"            # kmh | ms | mph | kn
 refresh_minutes = 15               # fetch the forecast this often (at least 1)
@@ -455,8 +481,9 @@ bar = "main"
 section = "end"
 ```
 
-- **Location:** a place name is looked up once with Open-Meteo's geocoding (by name
-  only, so the first match wins). Add a region or country after a comma when the name
+- **Location:** from the location profile. Its `name` is shown as `{place}` (else the
+  place found, the IP address's city or the coordinates). A `place` is looked up once
+  with Open-Meteo's geocoding (by name only, so the first match wins). Add a region or country after a comma when the name
   is ambiguous: `"Hatfield, England"`, `"Springfield, Illinois"`, `"Paris, FR"`. If
   nothing matches, the log lists the places that were found. Small suburbs may be
   missing; use the nearest town or `latitude`/`longitude`.
@@ -603,7 +630,7 @@ A plugin is an executable `dool-plugin-<name>` that:
    `{"name":"hello","description":"says hi","protocol":1,"version":"0.1.0"}`, and
    `--default-config` with an example TOML;
 2. reads one JSON message per line from stdin: first `init` (size, scale, orientation,
-   computed style, its config), then `resize`, `style` and mouse events
+   computed style, its config, its location profile), then `resize`, `style` and mouse events
    (`mouseenter`, `mousemove`, `mousedown`, `mouseup`, `click`, `mouseleave`, `wheel`);
 3. writes JSON lines to stdout: `{"type":"svg","svg":"<svg …>"}` whenever its picture
    changes, `{"type":"tooltip","text":"…"}` (or `null`), and `{"type":"log",…}`;
@@ -636,6 +663,10 @@ freshly built plugins first on `$PATH` and runs the bar with `--config-dir CONFI
 ./run.sh examples/multi-day --log-level debug
 ./run.sh examples/multi-day check-config
 ```
+
+`./test.sh` runs every test: `cargo test` over the whole workspace (all SDK features)
+and the Python plugins' pytest suites, entering `nix develop` the same way. `--clippy`
+also lints; arguments after `--` go to `cargo test` (e.g. `./test.sh -- weather`).
 
 Targets Hyprland 0.55 (Lua dispatcher syntax), GTK ≥ 4.12, gtk4-layer-shell ≥ 1.0.
 Logs: stderr and `~/.local/state/days-of-our-lives/bar.log`.

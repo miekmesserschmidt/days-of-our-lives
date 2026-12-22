@@ -102,6 +102,10 @@ impl Slot {
         &self.0.da
     }
 
+    pub fn spec(&self) -> &SlotSpec {
+        &self.0.spec
+    }
+
     /// Send the current computed CSS text style (after a stylesheet reload).
     pub fn send_style(&self) {
         let style = widget_style(&self.0.da);
@@ -332,6 +336,7 @@ impl Inner {
             style: widget_style(&self.da),
             config: i.config.clone(),
             config_dir: i.config_dir.display().to_string(),
+            location: i.location.clone(),
         });
         let env = [
             ("DOOL_PROTOCOL", PROTOCOL_VERSION.to_string()),

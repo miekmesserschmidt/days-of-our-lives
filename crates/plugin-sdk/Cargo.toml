@@ -8,6 +8,8 @@ license.workspace = true
 [features]
 default = []
 hypr = []
+# Where the computer is, from its public IP address: coordinates and time zone.
+place = ["dep:ureq", "dep:chrono", "dep:chrono-tz"]
 
 [dependencies]
 anyhow.workspace = true
@@ -15,3 +17,6 @@ serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
 serde_path_to_error = "0.1"
+ureq = { version = "3", optional = true }
+chrono = { workspace = true, optional = true }
+chrono-tz = { version = "0.10", optional = true }

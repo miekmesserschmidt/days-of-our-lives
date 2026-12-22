@@ -12,7 +12,7 @@ mod style;
 
 use anyhow::{bail, Context, Result};
 use dool_plugin_sdk::protocol::PROTOCOL_VERSION;
-use gtk4::{glib, prelude::*};
+use gtk4::{gio, glib, prelude::*};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -180,7 +180,19 @@ fn run(config: config::Config, lock: bool) -> Result<()> {
             return;
         }
         let files = config.style_files();
+        let (global_dir, user_dir) = (config.global_dir.clone(), config.user_dir.clone());
         let bars = bars::Bars::start(app, config, plugins);
+        let weak = std::rc::Rc::downgrade(&bars);
+        let watches = watch_config(&global_dir.clone(), &user_dir.clone(), move || {
+            let Some(b) = weak.upgrade() else { return };
+            match config::load(&global_dir, &user_dir) {
+                Ok(config) => {
+                    let plugins = usable_plugins(&config);
+                    b.reload(config, plugins);
+                }
+                Err(e) => log::error!("configuration not reloaded: {e:#}"),
+            }
+        });
         let weak = std::rc::Rc::downgrade(&bars);
         let styles = style::install(&files, move || {
             if let Some(b) = weak.upgrade() {
@@ -189,7 +201,7 @@ fn run(config: config::Config, lock: bool) -> Result<()> {
         });
         // Keep running even while no display is connected.
         let hold = app.hold();
-        *st.borrow_mut() = Some((bars, styles, hold));
+        *st.borrow_mut() = Some((bars, styles, watches, hold));
     });
     let signals = wait_for_signals();
     let quit_app = app.clone();
@@ -204,6 +216,41 @@ fn run(config: config::Config, lock: bool) -> Result<()> {
     state.borrow_mut().take();
     log::info!("bye");
     Ok(())
+}
+
+/// Watch `config.toml`, `locations.toml` and `plugins.d/` in both config dirs; `on_change` runs once per
+/// burst of changes.
+fn watch_config(global_dir: &std::path::Path, user_dir: &std::path::Path, on_change: impl Fn() + 'static) -> Vec<gio::FileMonitor> {
+    let on_change = std::rc::Rc::new(on_change);
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mut monitors = Vec::new();
+    for dir in [global_dir, user_dir] {
+        for (path, is_dir) in [(dir.join("config.toml"), false), (dir.join("locations.toml"), false), (dir.join("plugins.d"), true)] {
+            let file = gio::File::for_path(&path);
+            let monitor = if is_dir { file.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) } else { file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) };
+            match monitor {
+                Ok(monitor) => {
+                    let (on_change, pending) = (on_change.clone(), pending.clone());
+                    monitor.connect_changed(move |_, file, _, _| {
+                        let toml = file.path().is_some_and(|p| p.extension().is_some_and(|e| e == "toml"));
+                        if !toml || pending.replace(true) {
+                            return;
+                        }
+                        let (on_change, pending) = (on_change.clone(), pending.clone());
+                        // Editors write files in several steps; reload once things settle.
+                        glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                            pending.set(false);
+                            log::info!("configuration changed: reloading");
+                            on_change();
+                        });
+                    });
+                    monitors.push(monitor);
+                }
+                Err(e) => log::warn!("cannot watch {}: {e}", path.display()),
+            }
+        }
+    }
+    monitors
 }
 
 fn check_config(global_dir: &std::path::Path, user_dir: &std::path::Path) -> Result<()> {
@@ -231,7 +278,8 @@ fn check_config(global_dir: &std::path::Path, user_dir: &std::path::Path) -> Res
                 format!("NOT INSTALLED (no dool-plugin-{})", i.plugin)
             }
         };
-        println!("instance {:<12} plugin={:<11} bars={:?} {status}", i.name, i.plugin, i.bars);
+        let location = if i.location.profile.is_empty() { String::new() } else { format!(" location={}", i.location.profile) };
+        println!("instance {:<12} plugin={:<11} bars={:?}{location} {status}", i.name, i.plugin, i.bars);
         for b in &i.bars {
             if !bar_names.contains(&b.as_str()) {
                 problems += 1;

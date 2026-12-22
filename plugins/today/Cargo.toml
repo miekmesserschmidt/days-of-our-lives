@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-dool-plugin-sdk.workspace = true
+dool-plugin-sdk = { workspace = true, features = ["place"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

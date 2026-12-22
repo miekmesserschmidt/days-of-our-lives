@@ -365,6 +365,7 @@ mod tests {
             scale: 1.0,
             style: Style { color: "#ffffff".into(), font_family: "Inter".into(), font_size: 10.0, font_weight: 400 },
             config_dir: "/tmp".into(),
+            location: Default::default(),
         }
     }
 
