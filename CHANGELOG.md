@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-22
+
 ### Added
 
 - **today**: `graph_smoothing` per weather graph (`[weather.temperature]`,
@@ -192,7 +194,8 @@ Initial version.
 - Examples: [examples/etc/days-of-our-lives](examples/etc/days-of-our-lives) and
   [examples/left-clock](examples/left-clock).
 
-[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/miekmesserschmidt/days-of-our-lives/compare/v0.7.0...v0.8.0
