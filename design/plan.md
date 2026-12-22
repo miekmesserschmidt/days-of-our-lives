@@ -898,12 +898,15 @@ expand = true
   either, the graphs are off and a warning is logged; the calendar still works.
 - Graphs `temperature` (line), `rain` (area; precipitation is an hourly sum, drawn
   mid-hour) and `cloud_cover` (area), each with `show`, `unit`, `color`, `opacity`,
-  `z_index`, `width`, `min`, `max` (keys left out take that graph's defaults). Drawn
+  `z_index`, `width`, `graph_smoothing`, `min`, `max` (keys left out take that graph's defaults). Drawn
   bottom (lowest `z_index`) first, after the events and before the past shade, over
   the events band, clipped to each day's timeline; the zero is at `zero_horizontal`
   / `zero_vertical`. The temperature line uses a `userSpaceOnUse` gradient across
   the time axis, so each part has the colour of its temperature (fixed stops in °C:
   -10 dark blue … 40 maroon). Gaps over 2 h in the data break the lines.
+- `graph_smoothing` (integer 0..100, default 0): a Gaussian average of the line, with a
+  standard deviation of 2 h at 100, drawn every 10 minutes. It does not reach across
+  gaps; dots follow the drawn line, the tooltip has the forecast's values.
 - Hover: the pointer's position on a day's timeline (to the minute) puts a dot on
   every graph (drawn last, over the shade) and adds
   `sat 12 14:30 · 27.3 °C · rain 0.4 mm/h · cloud 60%` to the tooltip — below an

@@ -56,6 +56,7 @@ pub struct GraphConfig {
     pub opacity: Option<f64>,
     pub z_index: Option<i32>,
     pub width: Option<f64>,
+    pub graph_smoothing: Option<i32>,
     pub min: Option<f64>,
     pub max: Option<f64>,
 }
@@ -78,6 +79,8 @@ pub struct Graph {
     pub z_index: i32,
     /// The line (temperature) or the outline on top of the filled area.
     pub width: f64,
+    /// 0 (straight lines between the hours) to 100 (`MAX_SMOOTHING_S`).
+    pub graph_smoothing: i32,
     /// The values at the zero side and at the far side; `None` = from the data
     /// (temperature) or a fixed default.
     pub min: Option<f64>,
@@ -104,7 +107,7 @@ impl Kind {
     }
 
     fn defaults(self) -> Graph {
-        let g = |unit: &str, color: &str, opacity, z_index, width| Graph { kind: self, unit: unit.into(), color: color.into(), opacity, z_index, width, min: None, max: None };
+        let g = |unit: &str, color: &str, opacity, z_index, width| Graph { kind: self, unit: unit.into(), color: color.into(), opacity, z_index, width, graph_smoothing: 0, min: None, max: None };
         match self {
             Kind::Temperature => g("celsius", "", 1.0, 3, 1.5),
             Kind::Rain => g("mm", "#3b82f6", 0.5, 2, 0.0),
@@ -131,6 +134,7 @@ impl WeatherConfig {
             opacity: c.opacity.unwrap_or(d.opacity),
             z_index: c.z_index.unwrap_or(d.z_index),
             width: c.width.unwrap_or(d.width),
+            graph_smoothing: c.graph_smoothing.unwrap_or(d.graph_smoothing),
             min: c.min,
             max: c.max,
         }
@@ -168,6 +172,9 @@ impl WeatherConfig {
             }
             if g.width < 0.0 {
                 bail!("{key}.width: must not be negative, got {}", g.width);
+            }
+            if !(0..=100).contains(&g.graph_smoothing) {
+                bail!("{key}.graph_smoothing: must be between 0 and 100, got {}", g.graph_smoothing);
             }
             if let (Some(min), Some(max)) = (g.min, g.max) {
                 if min >= max {
@@ -257,6 +264,34 @@ impl Series {
         }
     }
 
+    /// The value drawn at `t`: `at`, averaged over the time around it with Gaussian
+    /// weights. Past the data or a gap the last value before it counts on.
+    fn smoothed(&self, kind: Kind, t: NaiveDateTime, smoothing: i32) -> Option<f64> {
+        let v = self.at(kind, t)?;
+        if smoothing <= 0 {
+            return Some(v);
+        }
+        // Four steps per standard deviation, three deviations either way.
+        let step = MAX_SMOOTHING_S * smoothing as f64 / 100.0 / 4.0;
+        let (mut sum, mut weights) = (v, 1.0);
+        for sign in [-1.0, 1.0] {
+            let mut last = v;
+            let mut ended = false;
+            for i in 1..=12 {
+                if !ended {
+                    match self.at(kind, t + Duration::seconds((sign * step * i as f64).round() as i64)) {
+                        Some(v) => last = v,
+                        None => ended = true,
+                    }
+                }
+                let w = (-0.5 * (i as f64 / 4.0).powi(2)).exp();
+                sum += w * last;
+                weights += w;
+            }
+        }
+        Some(sum / weights)
+    }
+
     /// The values at the zero side and the far side of a graph.
     pub fn range(&self, g: &Graph) -> (f64, f64) {
         let (lo, hi) = match g.kind {
@@ -294,6 +329,12 @@ impl Series {
 
 /// Hours further apart than this are a gap in the data, not a line.
 const MAX_GAP: Duration = Duration::hours(2);
+
+/// The standard deviation of the average at `graph_smoothing = 100`, in seconds.
+const MAX_SMOOTHING_S: f64 = 2.0 * 3600.0;
+
+/// Distance between the points of a smoothed line.
+const SMOOTH_STEP: Duration = Duration::minutes(10);
 
 /// Temperature colours (°C, RGB): blue when cold, pale yellow when mild, through orange
 /// and red to maroon from 40 °C.
@@ -366,6 +407,16 @@ impl Plot<'_> {
         segments
     }
 
+    /// A segment's points as drawn: themselves, or closer together on the smoothed line.
+    fn smooth(&self, g: &Graph, seg: Vec<(NaiveDateTime, f64)>) -> Vec<(NaiveDateTime, f64)> {
+        if g.graph_smoothing == 0 {
+            return seg;
+        }
+        let (first, last) = (seg[0].0, seg[seg.len() - 1].0);
+        let times = std::iter::successors(Some(first), |t| Some(*t + SMOOTH_STEP)).take_while(|t| *t < last).chain([last]);
+        times.filter_map(|t| Some((t, self.series.smoothed(g.kind, t, g.graph_smoothing)?))).collect()
+    }
+
     /// The colour of a graph at value `v`.
     fn color(&self, g: &Graph, v: f64) -> String {
         if g.color.is_empty() { temp_color(to_celsius(v, &g.unit)) } else { g.color.clone() }
@@ -381,7 +432,7 @@ impl Plot<'_> {
     /// ids of its clip path and gradient unique.
     pub fn draw(&self, s: &mut Svg, k: usize, g: &Graph) {
         let range = self.series.range(g);
-        let segments = self.segments(g.kind);
+        let segments: Vec<_> = self.segments(g.kind).into_iter().map(|seg| self.smooth(g, seg)).collect();
         if segments.is_empty() {
             return;
         }
@@ -438,10 +489,10 @@ impl Plot<'_> {
         format!(r#"<linearGradient id="{id}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">{stops}</linearGradient>"#, num(x1), num(y1), num(x2), num(y2))
     }
 
-    /// A dot on every graph at `t` (the hovered moment), outlined in `outline`.
+    /// A dot on every graph's line at `t` (the hovered moment), outlined in `outline`.
     pub fn dots(&self, s: &mut Svg, graphs: &[Graph], t: NaiveDateTime, outline: &str) {
         for g in graphs {
-            if let Some(v) = self.series.at(g.kind, t) {
+            if let Some(v) = self.series.smoothed(g.kind, t, g.graph_smoothing) {
                 let (x, y) = self.point(t, v, self.series.range(g));
                 s.raw(&format!(r#"<circle cx="{}" cy="{}" r="2.5" fill="{}" stroke="{outline}" stroke-width="1"/>"#, num(x), num(y), self.color(g, v)));
             }
@@ -479,6 +530,9 @@ mod tests {
         assert!(err(serde_json::json!({"temperature": {"unit": "kelvin"}})).contains("weather.temperature.unit"));
         assert!(err(serde_json::json!({"rain": {"color": ""}})).contains("weather.rain.color"));
         assert!(err(serde_json::json!({"cloud_cover": {"opacity": 2.0}})).contains("weather.cloud_cover.opacity"));
+        assert!(err(serde_json::json!({"rain": {"graph_smoothing": 101}})).contains("weather.rain.graph_smoothing"));
+        assert!(err(serde_json::json!({"rain": {"graph_smoothing": -1}})).contains("weather.rain.graph_smoothing"));
+        assert!(serde_json::from_value::<WeatherConfig>(serde_json::json!({"rain": {"graph_smoothing": 0.5}})).is_err(), "integers only");
         assert!(err(serde_json::json!({"zero_horizontal": "left"})).contains("weather.zero_horizontal"));
         assert!(err(serde_json::json!({"temperature": {"min": 30, "max": 10}})).contains("min (30) must be below max (10)"));
         assert!(serde_json::from_value::<WeatherConfig>(serde_json::json!({"rain": {"colour": "#fff"}})).is_err());
@@ -551,4 +605,23 @@ mod tests {
         assert!(top.contains(r##"<path d="M600 20 L660 15 L720 10 L720 0 L600 0 Z" fill="#9ca3af"/>"##), "zero at the top: {top}");
     }
 
+    #[test]
+    fn smoothing_flattens_peaks_and_keeps_to_the_data() {
+        let hourly = |from: u32, to: u32, f: fn(u32) -> f64| (from..=to).map(|h| (t(h, 0), f(h))).collect::<Vec<_>>();
+        let mut rain = hourly(0, 12, |h| if h == 6 { 8.0 } else { 0.0 });
+        rain.extend(hourly(18, 22, |_| 5.0));
+        let s = Series { rain, temperature: hourly(0, 23, |_| 20.0), ..Default::default() };
+        let peak = |smoothing| s.smoothed(Kind::Rain, t(6, 0), smoothing).unwrap();
+        assert_eq!(peak(0), 8.0);
+        assert!(peak(0) > peak(10) && peak(10) > peak(50) && peak(50) > peak(100) && peak(100) > 0.0);
+        assert!((s.smoothed(Kind::Temperature, t(0, 0), 100).unwrap() - 20.0).abs() < 1e-9, "level up to the ends of the data");
+        assert!((s.smoothed(Kind::Rain, t(18, 0), 100).unwrap() - 5.0).abs() < 1e-9, "nothing leaks across a gap");
+        assert_eq!(s.smoothed(Kind::Rain, t(15, 0), 100), None);
+
+        let p = Plot { geo: Geo::new(false, 1440.0, 30.0), day: t(0, 0).date(), band: (0.0, 20.0), zero_at_start: false, series: &s };
+        let g = cfg(serde_json::json!({"rain": {"graph_smoothing": 50}})).resolve(Kind::Rain);
+        let drawn: Vec<_> = p.segments(Kind::Rain).into_iter().map(|seg| p.smooth(&g, seg)).collect();
+        assert_eq!(drawn.iter().map(Vec::len).collect::<Vec<_>>(), [73, 25], "every 10 minutes, still split at the gap");
+        assert_eq!((drawn[0][0].0, drawn[0][72].0), (t(0, 0), t(12, 0)));
+    }
 }

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **today**: `graph_smoothing` per weather graph (`[weather.temperature]`,
+  `[weather.rain]`, `[weather.cloud_cover]`): a whole number from 0 (none, the
+  default) to 100 (the most).
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

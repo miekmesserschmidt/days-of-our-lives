@@ -286,6 +286,7 @@ color = ""                         # "" = blue when cold … red, maroon at 40 �
 opacity = 1.0                      # 0..1
 z_index = 3                        # higher = on top
 width = 1.5                        # line width
+graph_smoothing = 0                # 0 (none) .. 100 (the most), whole numbers
 # min = 5                          # values at the zero side and the far side;
 # max = 35                         # left out = the forecast's range
 
@@ -296,6 +297,7 @@ color = "#3b82f6"
 opacity = 0.5
 z_index = 2
 width = 0                          # an outline on top of the area; 0 = none
+graph_smoothing = 0
 # min = 0
 # max = 10                         # left out: 10 mm/h (0.4 inch/h)
 
@@ -306,6 +308,7 @@ color = "#9ca3af"
 opacity = 0.35
 z_index = 1
 width = 0
+graph_smoothing = 0
 # min = 0
 # max = 100
 ```
@@ -321,7 +324,9 @@ zone, the weather is for its place (see [Locations](#locations--locationstoml)).
 Weather: the forecast is fetched with `past_days = 7` and `forecast_days = 8` (today
 and 7 more), so the graphs are there while you scroll a week either way. Each graph spans its day band from `min` at the
 zero side to `max` at the other (values beyond are clipped), drawn over the events and
-under the past shade; the temperature colours are fixed per °C (-10 dark blue, 0 blue, 10
+under the past shade. `graph_smoothing` averages a graph over the time around each point (at 100
+mostly the 2 hours either side), which rounds the corners and lowers short peaks; the tooltip
+keeps the forecast's values. The temperature colours are fixed per °C (-10 dark blue, 0 blue, 10
 light blue, 18 pale yellow, 25 orange, 32 red-orange, 36 red, 40 maroon). Forecasts
 are cached in `~/.cache/days-of-our-lives/today/<instance>-weather.json`.
 

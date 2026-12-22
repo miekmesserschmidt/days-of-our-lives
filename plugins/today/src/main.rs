@@ -72,8 +72,10 @@ zero_horizontal = "bottom"
 zero_vertical = "left"
 
 # Every graph: show, unit, color, opacity (0..1), z_index (higher = on top), width
-# (the line; for rain and cloud cover an outline on top of the area, 0 = none), and
-# min / max: the values at the zero side and the far side.
+# (the line; for rain and cloud cover an outline on top of the area, 0 = none),
+# graph_smoothing (a whole number: 0 = none, 100 = the most; peaks get lower, the
+# tooltip keeps the forecast's values), and min / max: the values at the zero side and
+# the far side.
 # The temperature line, coloured by temperature (blue when cold through yellow and
 # red to maroon at 40 °C and above) unless `color` is set. min / max: left out = the
 # forecast's range.
@@ -84,6 +86,7 @@ color = ""
 opacity = 1.0
 z_index = 3
 width = 1.5
+graph_smoothing = 0
 
 # Rain (all precipitation) per hour, filled below the line.
 [weather.rain]
@@ -93,6 +96,7 @@ color = "#3b82f6"
 opacity = 0.5
 z_index = 2
 width = 0
+graph_smoothing = 0
 # min = 0
 # max = 10            # left out: 10 mm/h (0.4 inch/h) reaches the far side
 
@@ -104,6 +108,7 @@ color = "#9ca3af"
 opacity = 0.35
 z_index = 1
 width = 0
+graph_smoothing = 0
 # min = 0
 # max = 100
 
